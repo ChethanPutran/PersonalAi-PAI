@@ -8,12 +8,12 @@
 | Title | Large files and results: on the device, between steps, to the model; where results go |
 | Module | [01 Orchestration](README.md) |
 | Status | Approved |
-| Implementation status | Step 1, part 1 is built (section 8): big files are read as far as was promised, nothing is left out in silence, the limit for the model follows its speed, and a loop that failed is written again. Results without a folder (part 2), steps 2 and 3 are open |
+| Implementation status | Step 1 is built (section 8): big files are read as far as was promised, nothing is left out in silence, the limit for the model follows its speed, a loop that failed is written again, and a file without a place goes to PAI's Documents. Steps 2 to 4 are open |
 | Owner | Chethan |
 | Created / Updated | 2027-01-02 / 2027-01-02 |
-| Version | 1.0 |
+| Version | 1.2 |
 | Related | [script_compiler.md](dag_planner/script_compiler.md) (PAI-ORCH-044), [large_value_spilling.md](execution_engine/large_value_spilling.md) (PAI-ORCH-009, becomes step 3), [replan_on_failure.md](dag_planner/replan_on_failure.md) (PAI-ORCH-022), [token_budget_and_context_guard.md](../10_llm_and_voice/token_budget_and_context_guard.md) (PAI-LLM-009), [files_plugins.md](../02_plugin_system/files_plugins.md) (PAI-PLG-009) |
-| Implementation references | `llm/text_budget.py`, `llm/router.py` (`text_limit`), `text/handlers.py`, `planning/script/model_text.py`, `shell_names.py` (`READ_AT_MOST`, `ResultView`), `host.py` (`is_cut`), `table.py`, `tool_checks.py` (`_check_errors_of_a_log`), `tasks/manager.py` (`_handle_failure`) |
+| Implementation references | `llm/text_budget.py`, `llm/router.py` (`text_limit`), `text/handlers.py`, `planning/script/model_text.py`, `shell_names.py` (`READ_AT_MOST`, `ResultView`), `host.py` (`is_cut`), `table.py`, `file_places.py`, `tool_checks.py` (`_check_errors_of_a_log`, `_check_folders_written_to`), `documents/uploads.py` (`DocumentOrigin`), `orchestration/script_reply.py`, `tasks/manager.py` (`_handle_failure`) |
 
 ## 2. What Went Wrong
 
@@ -90,7 +90,19 @@ Decided by the owner:
 | only a name for the file, or nothing | PAI's Documents. The answer says so and offers to send it to a device. "On my server, find the logs ... write a file called x" is this case: the server is where the logs are |
 | a question | No file. The answer is in the chat |
 
-Files that PAI needs only while it works go to the scratchpad, which is the existing `ArtifactStore`. They are deleted by themselves and are never given as a result. If the Documents plugin is off for a user, the file goes there as well, and the answer says when it is deleted and how to keep it. A document that PAI made is marked as such, with the chat it came from.
+Files that PAI needs only while it works go to the scratchpad, which is the existing `ArtifactStore`. They are deleted by themselves and are never given as a result. A document that PAI made is marked as such, with the chat it came from.
+
+How it works (built 2027-01-02):
+
+- **Code decides, not the model** (`planning/script/file_places.py`). `is_place_given` looks at the part of the goal that asks for the file: a device with "on" or "to", a known folder, a path, or the change of a file that is there already is a place. When it cannot be told, a place counts as given and nothing changes.
+- **The script is changed, not sent back.** Before the checks, `server.open("/data/pai/report.txt", "w")` becomes `document.open("report.txt", "w")`, the same way `this_device` gets its real name. The path is replaced where the script prints it as well. Sending it back was tried first: it used up one of the two corrections, and in 4 of 4 live runs the goal ended as a JSON plan that failed. Changed by code, 2 of 2 live runs wrote the report to Documents in about 20 s, without a correction.
+- **These stay on the device:** a file another step uses (sent, read again, in a folder the script makes), a file that is added to, a file of a schedule, a program or any other type Documents does not take, and a file on a device the script does nothing else with.
+- **`document.open`** is the capability `document.create` with `if_exists: number`, so a second report becomes "report (2).txt" and nothing is replaced. Authorization and approval are those of `document.create`, which also counts as writing a file when the plan is checked against the goal (`planning/coverage.py`).
+- **The answer names the place.** Code adds the sentence to what the script prints. If the script printed another place, or nothing, the model writes the answer with that sentence.
+- **Where it came from** is kept with the document (`DocumentOrigin`), also for pictures, sound and recognized text. The app shows "Made by PAI". When the chat is deleted, the file stays, because it is the user's, and the chat is forgotten (`forget_session`).
+- A path outside the folders the device allows is sent back to the model with the folders it may use (the model chose `/home/pai`).
+
+**Not as decided:** with the Documents plugin off, the file stays on the device the script works on, as before. The decision was the scratchpad, but a user cannot open a file there, so it would be lost after an hour.
 
 ## 7. Flexible and Reliable
 
@@ -106,9 +118,10 @@ Files that PAI needs only while it works go to the scratchpad, which is the exis
 | Step | Content | Status |
 |---|---|---|
 | 1, part 1 | The failed request works; the limit for the model; nothing cut in silence | **Built 2027-01-02** |
-| 1, part 2 | Results without a folder go to Documents (section 6); the model is told which folders it may write to (it chose `/home/pai`, which is not allowed) | Open |
+| 1, part 2 | Results without a folder go to Documents (section 6); the model is told which folders it may write to (it chose `/home/pai`, which is not allowed) | **Built 2027-01-02** |
 | 2 | New version of the Files plugins: search line by line without a limit for the size, lines that are alike grouped with their number and first and last time, counting the lines of a file (`wc`), what was covered, a time limit for big files | Open |
 | 3 | Values over 64 KiB through the scratchpad (PAI-ORCH-009). With it a text that cannot be grouped is summarized in up to 8 parts, and the summary says how much was covered | Open |
+| 4 | Every tool that returns a list or a text says whether that is everything (section 8.1) | Open |
 
 **What part 1 changed:**
 
@@ -117,9 +130,34 @@ Files that PAI needs only while it works go to the scratchpad, which is the exis
 - For the errors of a log, a script that summarizes `cat` of it is sent back with the right form, `grep`. Errors are all over a log, and `cat` has the oldest lines.
 - `TaskResult.failure_class` says what the task manager found out about a failure.
 
+### 8.1 Step 4: every tool says whether that is everything
+
+Agreed with the owner on 2027-01-02. Files were only the first place where this was seen. Steps 1 and 3 help every tool (a text for a model, a large value between steps). A list that ends early and does not say so is not covered by them, and it is the worst case: the answer is wrong and looks right ("How many notes do I have?").
+
+What the code says today:
+
+| Tools | Limit | Is it said? |
+|---|---|---|
+| `docker.logs`, `git.*` | Output is cut at a size | Yes, `truncated`. Not every script row reads it yet (to be checked per row) |
+| `document.list`, `document.ocr`, `notes.export`, `text.*` | Number of items or characters | Yes, in the declared output |
+| `notes.list`, `notes.search`, `todo.list`, `task.list`, `schedule.list`, `watch.list`, `memory.search`, `web.search*`, `research.*`, `maps.search_*` | `limit` of the call or of the service | Not in the declared output |
+| `document.read`, `document.summarize`, `document.ask`, `document.search` | 20,000 characters for a read; own limits for a summary | Not in the declared output |
+| Connected services (MCP) | The service returns pages | Not looked at yet |
+| Agents | 4,000 characters of each result by default (`observation_max_chars`) | Yes, the agent sees "[output truncated]" |
+
+What is built:
+
+1. **One way to say it.** A result that is a list or a text has `truncated`, and `total` when the tool knows it. Both are in the declared output (`outputSchema`, `output=`). For a service that cannot tell, a full page counts as "there may be more".
+2. **PAI passes it on.** `ResultView.cut_at` is filled from the declared output where a row of `shell_names.py` does not name it, so a script, a JSON plan and the reply all see it. The answer says "the first 20 of 134 notes". A count or a total over a list that was cut is never given as the whole number.
+3. **A test keeps it so.** A capability of a plugin or built-in that returns a list or text and does not declare `truncated` fails the contract tests. Known gaps are in a list that can only get shorter, as in `builtin_contract_known_gaps.json`.
+
+Order: notes, to-dos, tasks, schedules; documents; connected services; web and maps; then the device plugins that are left, each with its next version.
+
 ## 9. Tests
 
 `.venv/bin/python -m pytest tests/planning/script/test_script_large_files.py tests/llm/test_text_budget.py tests/planning/script/test_script_tool_checks.py tests/tasks/test_nonretryable_failures.py -q -n 8`
+
+`.venv/bin/python -m pytest tests/planning/script/test_script_file_places.py tests/documents/test_document_origin.py tests/server/test_chat_deletion.py -q -n 6`; `flutter test test/documents test/ui/quiet_documents_test.dart`
 
 `test_script_large_files.py` runs scripts with the real Files plugin over files of the sizes of section 2, and of 1 GB. The first test is the script that failed.
 
@@ -129,10 +167,15 @@ Files that PAI needs only while it works go to the scratchpad, which is the exis
 - The number of errors in a summary is counted by the model and is often wrong (42, 36 and 48 for 40 in live runs). Step 2 counts on the device.
 - A JSON plan that hands a text over 64 KiB to `text.summarize` still fails with `reference_too_large`. Step 3.
 - A script that combines several texts before it summarizes them is told that something is missing, not which one.
+- Plans written as JSON still choose the place of a file themselves.
+- The words that ask for a file and for a place are English. In another language a place counts as given.
+- `transfer.send` cannot send a document of PAI to a device. For a text, a new request reads the document and writes it there.
 - `document.summarize` has its own limits per part (24,000 characters, 8 parts) and does not follow the pace of the model yet.
 
 ## 11. Change History
 
 | Version | Date | Change |
 |---|---|---|
+| 1.2 | 2027-01-02 | Step 4 added: every tool says whether a result is everything |
+| 1.1 | 2027-01-02 | Step 1, part 2 built: files without a place go to Documents |
 | 1.0 | 2027-01-02 | First version, with step 1, part 1 built |

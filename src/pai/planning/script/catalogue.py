@@ -31,6 +31,7 @@ from pai.planning.script.shell_names import (
     CREATE_FILE,
     FAMILIES,
     FAMILY_NAMES,
+    KEEP_FILE,
     LEFT_OUT,
     READ_FILE,
     SEND_FILE,
@@ -45,6 +46,8 @@ from pai.planning.script.shell_names import (
 
 #: The place for files PAI itself holds: ``temp.open("x.md", "w")``, ``temp.send("x.md", to=phone)``.
 TEMP = "temp"
+#: The place for files of the user in PAI: ``document.open("report.md", "w")``. PAI writes it itself.
+DOCUMENT = "document"
 NOTIFY = "notify"
 _HOLDER_TOOLS = (NOTIFY,)  # without a device they go to the device the request came from
 _MAX_DESCRIPTION_CHARS = 140
@@ -153,6 +156,9 @@ class ScriptCatalogue:
         for capability in (READ_FILE, WRITE_FILE):
             for device in self._devices_of(capabilities.get(capability) or {}):
                 self._names.setdefault(f"{device.name}.{OPEN}", NamedTool(_open_tool(READ_FILE), device))
+        if KEEP_FILE in capabilities:
+            self._namespaces.add(DOCUMENT)
+            self._names[f"{DOCUMENT}.{OPEN}"] = NamedTool(_open_tool(KEEP_FILE, doing="Saving {path} in Documents"))
         if CREATE_FILE in capabilities:
             self._namespaces.add(TEMP)
             self._names[f"{TEMP}.{OPEN}"] = NamedTool(_open_tool(CREATE_FILE))
@@ -475,7 +481,7 @@ def _from_entry(name: str, capability: str, entry: Mapping[str, Any]) -> ScriptT
     )
 
 
-def _open_tool(capability: str) -> ScriptTool:
+def _open_tool(capability: str, *, doing: str = "Opening {path}") -> ScriptTool:
     """``<device>.open``. Which capability it is depends on the mode; the compiler decides."""
     return ScriptTool(
         name=OPEN,
@@ -485,5 +491,5 @@ def _open_tool(capability: str) -> ScriptTool:
             for name in OPEN_PARAMETERS
         ),
         always_shown=True,
-        doing="Opening {path}",
+        doing=doing,
     )

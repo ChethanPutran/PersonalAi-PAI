@@ -27,7 +27,7 @@ from pai.common.provider import ServiceProvider
 from pai.config.models.ocr import OCR_FAMILY, OcrConfig, OcrEngine
 from pai.documents import formats as F
 from pai.documents.tables import TableError
-from pai.documents.uploads import UploadError, clean_filename
+from pai.documents.uploads import UploadError, clean_filename, origin_of
 from pai.llm.guarded_call import ask_about_untrusted
 from pai.llm.models import MAX_IMAGE_BYTES, ImagePart
 from pai.orchestration.builtin_capabilities import BuiltinCapability
@@ -427,7 +427,7 @@ def build_ocr_tools(
     """``document.ocr`` on ``engines`` (built here from ``cfg`` when not given)."""
     engine = engines if engines is not None else OcrEngines(cfg, llm=llm, guard=guard)
 
-    async def _ocr(params: dict[str, Any], *, user_id: str, **_: Any) -> dict[str, Any]:
+    async def _ocr(params: dict[str, Any], *, user_id: str, task: Any = None, **_: Any) -> dict[str, Any]:
         up = service.uploads
         if up is None:
             raise ValueError("Document storage is not set up on this server.")
@@ -471,7 +471,7 @@ def build_ocr_tools(
         elif save_ext:
             try:
                 data = F.format_for(save_ext).create({"content": text[:MAX_SAVED_CHARS]}, save_ext)
-                saved = await up.upload(user_id, name, data)
+                saved = await up.upload(user_id, name, data, origin=origin_of(task))
             except (TableError, UploadError) as exc:
                 raise ValueError(str(exc)) from None
             out["saved_as"] = {"id": saved["id"], "name": saved["filename"]}

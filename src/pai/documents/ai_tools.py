@@ -15,7 +15,7 @@ from typing import Any
 
 from pai.common.enums.llm import LLMRouteName
 from pai.documents.index import SERVER_DEVICE_ID
-from pai.documents.uploads import UploadError, clean_filename
+from pai.documents.uploads import UploadError, clean_filename, origin_of
 from pai.generation.service import GenerationError
 from pai.llm.guarded_call import ask_about_untrusted
 from pai.orchestration.builtin_capabilities import BuiltinCapability
@@ -62,7 +62,7 @@ def build_ai_tools(service: Any, *, llm: Any, guard: Any, generation: Any) -> li
         return service.uploads
 
     # ------------------------------------------------------------------------------------------------ generate
-    async def _save(user_id: str, media: Any, name: Any, prompt: str) -> dict[str, Any]:
+    async def _save(user_id: str, media: Any, name: Any, prompt: str, task: Any) -> dict[str, Any]:
         base = clean_filename(str(name or "").strip()) if name else f"{media.kind}-{_slug(prompt)}"
         if "." in base.strip("."):
             ext = base.rsplit(".", 1)[-1].lower()
@@ -81,7 +81,7 @@ def build_ai_tools(service: Any, *, llm: Any, guard: Any, generation: Any) -> li
             n += 1
             final = f"{stem}-{n}.{media.ext}"
         try:
-            rec = await uploads.upload(user_id, final, media.data)
+            rec = await uploads.upload(user_id, final, media.data, origin=origin_of(task))
         except UploadError as exc:
             raise ValueError(str(exc)) from None
         return {
@@ -96,28 +96,28 @@ def build_ai_tools(service: Any, *, llm: Any, guard: Any, generation: Any) -> li
         }
 
     async def _gen(
-        call: Callable[[], Awaitable[Any]], user_id: str, params: dict[str, Any], prompt: str
+        call: Callable[[], Awaitable[Any]], user_id: str, params: dict[str, Any], prompt: str, task: Any
     ) -> dict[str, Any]:
         try:
             media = await call()
         except GenerationError as exc:
             raise ValueError(str(exc)) from None
-        return await _save(user_id, media, params.get("name"), prompt)
+        return await _save(user_id, media, params.get("name"), prompt, task)
 
-    async def _image(params: dict[str, Any], *, user_id: str, **_: Any) -> dict[str, Any]:
+    async def _image(params: dict[str, Any], *, user_id: str, task: Any = None, **_: Any) -> dict[str, Any]:
         p = str(params.get("prompt") or "")
-        return await _gen(lambda: generation.image(user_id, p, params.get("size")), user_id, params, p)
+        return await _gen(lambda: generation.image(user_id, p, params.get("size")), user_id, params, p, task)
 
-    async def _audio(params: dict[str, Any], *, user_id: str, **_: Any) -> dict[str, Any]:
+    async def _audio(params: dict[str, Any], *, user_id: str, task: Any = None, **_: Any) -> dict[str, Any]:
         t = str(params.get("text") or "")
         return await _gen(
-            lambda: generation.audio(user_id, t, params.get("voice"), params.get("style")), user_id, params, t
+            lambda: generation.audio(user_id, t, params.get("voice"), params.get("style")), user_id, params, t, task
         )
 
-    async def _video(params: dict[str, Any], *, user_id: str, **_: Any) -> dict[str, Any]:
+    async def _video(params: dict[str, Any], *, user_id: str, task: Any = None, **_: Any) -> dict[str, Any]:
         p = str(params.get("prompt") or "")
         return await _gen(
-            lambda: generation.video(user_id, p, params.get("seconds"), params.get("size")), user_id, params, p
+            lambda: generation.video(user_id, p, params.get("seconds"), params.get("size")), user_id, params, p, task
         )
 
     # ------------------------------------------------------------------------------------------------ index

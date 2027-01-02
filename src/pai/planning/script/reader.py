@@ -16,7 +16,7 @@ from pai.planning.script.kinds import DATETIME, MADE_TEXT, NUMBER, TEXT, WHOLE, 
 from pai.planning.script.language import MORE, READ_MODE, SCHEDULES, WRITE_METHOD
 from pai.planning.script.models import ScriptIssue
 from pai.planning.script.program import NameKind, Program, chained_open, open_mode
-from pai.planning.script.shell_names import CREATE_FILE, READ_FILE, WRITE_FILE
+from pai.planning.script.shell_names import READ_FILE, WRITE_FILE
 
 
 @dataclass(frozen=True, slots=True)
@@ -465,7 +465,7 @@ class _Reader:
     def _open(self, node: ast.Call, name: str) -> Known:
         found = self._catalogue.find(name)
         mode = open_mode(node)
-        written = WRITE_FILE if found is not None and found.device is not None else CREATE_FILE
+        written = WRITE_FILE if found is None or found.device is not None else found.tool.capability
         known = self._tool(node, name, READ_FILE if mode == READ_MODE else written)
         return Known(None, known.calls)
 

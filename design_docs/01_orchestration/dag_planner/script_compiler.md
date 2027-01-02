@@ -11,7 +11,7 @@
 | Implementation status | P2 and P3 are built: straight scripts run end to end with `orchestration.plan_language: script` (the default since 2027-01-02). P4 is built too: conditions, `try`, loops that read. Of P6, going on after a failed step and `more(...)` and looking first and the worded steps of skills are built (section 7), so P6 is complete |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.21 |
+| Version | 1.22 |
 | Phases | P2, P3, P4 and P6 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_language.md](script_language.md) (PAI-ORCH-043), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041) |
 | Implementation references | New: `planning/script/{catalogue,shell_names,sites,compile,table,host,record,prepared,runner,author,planner}.py`, `orchestration/script_reply.py`, `prompts/planning/script/`. Changed: `planning/{planner,dag_scheduler,models}.py`, `plans/record.py`, `orchestration/reply_composer.py` |
@@ -224,6 +224,7 @@ A computed parameter is stored as `{"$computed": "<its text>"}`. `ref_denied`, t
 | `with server.open(p, "w") as f:` and any `f.write(...)` inside | One `files.write` at the end of the block, with all the text |
 | `server.open(p, "a").write(t)` | `files.write` with `append` |
 | `temp.open("x.md", "w")` | `artifact.create`: a file held by PAI, for `temp.send` |
+| `document.open("x.md", "w")` | `document.create`: a file for the user in PAI's Documents. PAI writes it in the place of `<device>.open` when the goal gives no place ([large_data.md](../large_data.md), section 6) |
 
 ### 5.4 Order
 
@@ -666,3 +667,4 @@ are byte for byte those of before.
 | 1.19 | 2027-01-02 | A stop followed by a start is corrected to a restart (ISS-0537); a container chosen by its statistics is looked up in `docker.ps` (ISS-0538); a listed file is used by its path (ISS-0540) |
 | 1.20 | 2027-01-02 | Scripts are the default. The reference to a file PAI made works without `task_references` (ISS-0541) |
 | 1.21 | 2027-01-02 | Files of any size (PAI-ORCH-047): `cat` and `open` ask for the first 250,000 bytes, a text for a model is cut and says so (ISS-0542 to ISS-0544) |
+| 1.22 | 2027-01-02 | `document.open`: a file without a place goes to PAI's Documents (PAI-ORCH-047, section 6) |

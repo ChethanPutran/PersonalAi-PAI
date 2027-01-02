@@ -425,7 +425,7 @@
    "timeout_seconds": null
   },
   "data.select": {
-   "description": "Pick items out of a LIST result of an earlier task, in code: filter (where), sort (sort_by, order) and keep the first N. Use it for \"the newest\", \"the biggest\", \"the one that exited\". `items` is a $ref to the list (e.g. /items of files.list, /containers of docker.ps); field names are the item fields of that list. A later step reads /first/<field> (e.g. /first/name) or /items. A selected files.list item's /first/name is still a file on the device that listed it.",
+   "description": "Pick items out of a LIST result of an earlier task, in code: filter (where), sort (sort_by, order) and keep the first N. Use it for \"the newest\", \"the biggest\", \"the one that exited\". `items` is a $ref to the list (e.g. /items of files.list, /containers of docker.ps); field names are the item fields of that list. A later step reads /first/<field> (e.g. /first/name) or /items. A selected files.list item's /first/name is still a file on the device that listed it. Not needed to take the first item as it came: reference /<list>/0 of the earlier step.",
    "id": "data.select",
    "output": {
     "properties": {
@@ -689,6 +689,14 @@
      },
      "content": {
       "description": "The text of the document.",
+      "type": "string"
+     },
+     "if_exists": {
+      "description": "When there is a document with this name: refuse (default), or number the new one: 'report (2).txt'.",
+      "enum": [
+       "refuse",
+       "number"
+      ],
       "type": "string"
      },
      "name": {
@@ -3301,7 +3309,7 @@
       "type": "object"
      },
      "repeat": {
-      "description": "one_shot fires once (needs 'when' or 'after_seconds'), interval every 'interval_seconds', cron on the 'cron' expression.",
+      "description": "one_shot fires once (needs 'when' or 'after_seconds'): use it unless the user asks for a repetition ('every', 'daily'); 'at 6pm' alone is one_shot. interval fires every 'interval_seconds', cron on the 'cron' expression.",
       "enum": [
        "one_shot",
        "interval",
@@ -3508,7 +3516,7 @@
    "timeout_seconds": null
   },
   "text.format": {
-   "description": "Build ONE text from a fixed template and several earlier results, in code (no model): `template` with {name} placeholders and one more parameter per placeholder, e.g. {\"template\": \"github.com: {gh}\\npypi.org: {pypi}\", \"gh\": {\"$ref\": {\"task\": \"task_1\", \"path\": \"/reachable\"}}, \"pypi\": {\"$ref\": ...}}. Values are text, numbers, true/false or lists (one line per item); pass its {\"$ref\": {\"task\": \"<id>\", \"path\": \"/text\"}} on to a file or note instead of writing the text yourself.",
+   "description": "Build ONE text from a fixed template and several earlier results, in code (no model): `template` with {name} placeholders and one more parameter per placeholder, e.g. {\"template\": \"github.com: {gh}\\npypi.org: {pypi}\", \"gh\": {\"$ref\": {\"task\": \"task_1\", \"path\": \"/reachable\"}}, \"pypi\": {\"$ref\": ...}}. Values are text, numbers, true/false or lists (one line per item, no text.render_list before it); pass its {\"$ref\": {\"task\": \"<id>\", \"path\": \"/text\"}} on to a file or note instead of writing the text yourself.",
    "id": "text.format",
    "output": {
     "properties": {
@@ -3649,12 +3657,20 @@
      "input_chars": {
       "type": "integer"
      },
+     "note": {
+      "description": "only when not everything was read: how much was",
+      "type": "string"
+     },
+     "read_chars": {
+      "description": "how many characters the model read",
+      "type": "integer"
+     },
      "text": {
       "description": "the summary (or rewritten text)",
       "type": "string"
      },
      "truncated": {
-      "description": "true when the input was longer than the limit and was cut",
+      "description": "true when the model read only a part of the text",
       "type": "boolean"
      }
     },
@@ -3665,6 +3681,10 @@
      "instruction": {
       "description": "What to do with it (default: summarize concisely). Example: 'summarize in 5 bullet points'.",
       "type": "string"
+     },
+     "is_part": {
+      "description": "Leave it out: PAI sets it when `text` is only the beginning of a longer text.",
+      "type": "boolean"
      },
      "text": {
       "description": "The text to work on (normally a reference to an earlier task's text).",
@@ -4619,6 +4639,7 @@
       "type": "integer"
      },
      "log": {
+      "additionalProperties": false,
       "description": "The log file to read on the device: absolute path (or ~), done/error regexes (each list capped), an optional progress regex and a stall alert (30 s to 7 days).",
       "properties": {
        "done_patterns": {
@@ -4663,7 +4684,8 @@
       "type": "boolean"
      },
      "process": {
-      "description": "The process to watch: its pid, program name or part of its command line (at least one). Give this and/or 'log'.",
+      "additionalProperties": false,
+      "description": "A script or command: `cmdline_contains` ('train.py'); a program: `name` ('python3'); `pid` only if the user gave it. This and/or 'log'.",
       "properties": {
        "cmdline_contains": {
         "description": "e.g. 'train.py'",

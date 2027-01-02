@@ -11,6 +11,7 @@ import re
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 
 from pai.common.enums.llm import LLMRouteName
@@ -23,6 +24,7 @@ from pai.planning.schedule_checks import local_time_text
 from pai.planning.script.catalogue import TEMP, ScriptCatalogue
 from pai.planning.script.check import parse_script
 from pai.planning.script.errors import ScriptErrorCode
+from pai.planning.script.file_places import kept_in_documents
 from pai.planning.script.given import (
     GIVEN_CONTEXT_KEY,
     GivenResults,
@@ -211,11 +213,11 @@ class ScriptAuthor:
             used = used_in(text, named) if meant.issue is None else []
             whole = with_given(text, used)
             labels = [one.label for one in used]
-            program = (
-                [meant.issue]
-                if meant.issue is not None
-                else parse_script(whole, catalogue, self._limits, first_call=first_call, given=labels)
-            )
+            parse = partial(parse_script, names=catalogue, limits=self._limits, first_call=first_call, given=labels)
+            program = [meant.issue] if meant.issue is not None else parse(whole)
+            if isinstance(program, Program):
+                whole = kept_in_documents(whole, program, catalogue, words.goal, parse)
+                program = parse(whole)
             issues = program if isinstance(program, list) else check_tools(program, catalogue, words)
             if used:
                 issues = [*issues, *made_again(whole, used)]

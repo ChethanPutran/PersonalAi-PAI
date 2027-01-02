@@ -18,12 +18,16 @@ from pai.planning.script.host import is_cut
 from pai.planning.script.models import Printed, ScriptFailure
 from pai.planning.script.prepared import StepOutcome
 from pai.planning.script.runner import ScriptRunner
+from pai.planning.script.shell_names import KEEP_FILE
 from pai_trace.tracer import get_tracer
 
 #: A longer text is raw material for the reply.
 MAX_SAID_CHARS = 4_000
 #: With one of these a step returns a part because the script asked for one.
 _ASKED_FOR_A_PART = frozenset({"limit", "head", "tail", "top"})
+
+_DOCUMENTS = re.compile(r"\bdocuments\b", re.IGNORECASE)
+_SAYS_A_PLACE = re.compile(r"/\w|\b(?:server|laptop|desktop|phone|tablet|computer|device|folder|directory)\b", re.IGNORECASE)
 
 _LINK = re.compile(r"\](?=[(\[])")  # [text](address) and [text][name], also of a picture
 _LINK_TARGET = re.compile(r"^([ \t>]*\[[^\]\n]*\]):", re.MULTILINE)  # [name]: address
@@ -79,13 +83,36 @@ def _judged(script: ScriptRunner, run: RunOfScript, said: Printed | ScriptFailur
         text = without_links(text)
     if said.question:
         return ScriptAnswer(SaidAs.QUESTION, text[:MAX_SAID_CHARS], without_links(said.question))
+    place = _place_of_documents(run.outcomes)
     if not text:
-        return ScriptAnswer(SaidAs.NOTHING)
+        return ScriptAnswer(SaidAs.MATERIAL, place) if place else ScriptAnswer(SaidAs.NOTHING)
     # The script had an answer to a failure, but it may have printed "copied" all the same: the results are told too.
-    unsaid = run.handled or _waits_for_approval(run.outcomes) or _is_partial(script, run.tool_tasks, run.outcomes)
+    unsaid = (
+        bool(run.handled)
+        or _waits_for_approval(run.outcomes)
+        or _is_partial(script, run.tool_tasks, run.outcomes)
+    )
+    if place and not _DOCUMENTS.search(text):
+        unsaid = unsaid or _SAYS_A_PLACE.search(text) is not None  # where the script thought it puts the file
+        text = f"{text}\n\n{place}"
     if unsaid or said.has_data or len(text) > MAX_SAID_CHARS:
         return ScriptAnswer(SaidAs.MATERIAL, text)
     return ScriptAnswer(SaidAs.REPLY, text)
+
+
+def _place_of_documents(outcomes: Mapping[str, StepOutcome]) -> str:
+    """Where the user finds the files PAI keeps for them, empty when there are none."""
+    kept = [
+        without_links(str(output["name"]))
+        for outcome in outcomes.values()
+        if outcome.capability == KEEP_FILE
+        for output in outcome.outputs()
+        if isinstance(output, Mapping) and output.get("name")
+    ]
+    if not kept:
+        return ""
+    are, them = ("is", "it") if len(kept) == 1 else ("are", "them")
+    return f"{', '.join(kept)} {are} in your Documents in PAI. Tell me if you want {them} on one of your devices."
 
 
 def without_links(text: str) -> str:

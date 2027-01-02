@@ -145,6 +145,7 @@ from pai_prompts.registry import PromptRegistry
 from pai_trace.tracer import get_tracer, set_attribute_once
 
 if TYPE_CHECKING:
+    from pai.documents.service import DocumentService
     from pai.llm.limits import UsageGuard
 
 _MAX_CANCEL_REQUESTS = 1000  # remembered cancel flags; the oldest are dropped
@@ -302,7 +303,7 @@ class TaskOrchestrator(Manager):
         self.chat_reply_max_tokens = orchestrator_config.chat_reply_max_tokens
         self.chat_reply_temperature = orchestrator_config.chat_reply_temperature
         # Plain conversation skips the planner LLM call (see orchestration/fast_route.py).
-        self.documents = None  # DocumentService (wired in app_context); None in bare unit tests
+        self.documents: DocumentService | None = None  # (wired in app_context); None in bare unit tests
         self.pending_questions = PendingQuestions()  # chat.ask: the open question of a session and its request
         self.user_profiles = None  # UserProfileService (wired in app_context); None in bare unit tests
         self.fast_router = FastRouter(

@@ -144,6 +144,14 @@ void main() {
     expect(find.text('Up to date'), findsOneWidget);
   });
 
+  testWidgets('a file PAI made says so, an uploaded one does not', (t) async {
+    final made = UploadedDoc.fromJson({'id': 'm', 'filename': 'report.txt', 'size': 9, 'made_by_pai': true});
+    for (final (size, label) in [(const Size(1280, 800), 'Made by PAI'), (const Size(390, 844), 'made by PAI')]) {
+      await pump(t, size, ThemeMode.light, withApi: _Api()..docs['m'] = made);
+      expect(find.textContaining(label), findsOneWidget);
+    }
+  });
+
   testWidgets('index, ask and delete go through the api and the callbacks', (t) async {
     final (api, asked) = await pump(t, const Size(1280, 800), ThemeMode.light);
     await t.tap(find.byKey(const Key('doc-d2')));

@@ -21,8 +21,9 @@ from pai.planning.goal_decomposer import CONTENT_PARAMETERS, literal_parameter_p
 from pai.planning.models import TaskSpec
 from pai.planning.places import is_only_a_place
 from pai.planning.script.catalogue import ScriptCatalogue, ScriptParameter
+from pai.planning.script.file_places import is_allowed
 from pai.planning.script.kinds import Kind, KindType
-from pai.planning.script.language import ASK, SCHEDULES
+from pai.planning.script.language import ASK, OPEN, SCHEDULES
 from pai.planning.script.models import ScriptIssue
 from pai.planning.script.program import NameKind, Program
 from pai.planning.script.reader import Reading, UsedCall, read_script
@@ -151,6 +152,7 @@ class _ToolChecker:
             if call.scheduled:
                 self._check_scheduled(call)
         self._check_targets()
+        self._check_folders_written_to()
         for node in ast.walk(self._program.tree):
             check = _NODE_CHECKS.get(type(node))
             if check is not None:
@@ -336,6 +338,8 @@ class _ToolChecker:
 
     def _check_document(self, call: UsedCall) -> None:
         """``document.read("/data/report.csv")``: those tools only know what was uploaded to PAI."""
+        if call.found.tool.name == OPEN:
+            return  # a new document: its name is the last part of the path
         path = next(
             (text for name in call.arguments if (text := call.text(name)) is not None and _DEVICE_PATH.match(text)), None
         )
@@ -574,6 +578,20 @@ class _ToolChecker:
                     call.arguments[parameter.name],
                     f"`{parameter.name}` is the request itself and not the text it is about",
                     "write the text you have read above, word for word",
+                )
+
+    def _check_folders_written_to(self) -> None:
+        """A new file is in a folder PAI may use."""
+        for call in self._own:
+            path, device = call.text("path"), call.found.device
+            if call.capability != WRITE_FILE or path is None or device is None or self.reading.has_issue_at(call.node):
+                continue
+            is_named = any(path.startswith(known) for known in self._goal_paths)
+            if not is_named and not is_allowed(path, device):
+                self.reading.issue(
+                    call.node,
+                    f"PAI may not use files in {posixpath.dirname(path)} on {device.name}",
+                    f"its folders there are {', '.join(device.allowed)}",
                 )
 
     def _check_errors_of_a_log(self, call: UsedCall) -> None:

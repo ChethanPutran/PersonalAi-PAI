@@ -42,7 +42,7 @@ _SAVE_TARGET = r"(?:file|folder|director(?:y|ies)|disk|path|/[\w.~-]+)"
 
 SAVE_TO_FILE_ISSUE = (
     "The goal asks to save something to a file or folder, but no step in the plan writes a file "
-    "(expected one of: files.write, artifact.create, transfer.send). Plan the write as its own step."
+    "(expected one of: files.write, document.create, artifact.create, transfer.send). Plan the write as its own step."
 )
 
 # "put the last lines of /var/log/app.log into a new note": the path is what is read, and the note is where it goes.
@@ -67,7 +67,10 @@ RULES: tuple[CoverageRule, ...] = (
         name=_SAVE_RULE,
         # "save ... in a file", "write it to /tmp/x", "store the summary under /home/pai/..." (same sentence-ish span)
         wanted=re.compile(rf"\b{_SAVE_VERB}\b[^.\n]{{0,120}}?(?:{_SAVE_TARGET})", re.I),
-        capabilities=("files.write", "artifact.create", "files.copy", "files.move", "transfer.send", "shell.exec"),
+        capabilities=(
+            *("files.write", "artifact.create", "files.copy", "files.move", "transfer.send", "shell.exec"),
+            "document.create",
+        ),
         issue=SAVE_TO_FILE_ISSUE,
     ),
     CoverageRule(

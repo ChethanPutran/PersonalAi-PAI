@@ -104,6 +104,13 @@ void main() {
     expect(find.byKey(const Key('progress-doc_0')), findsOneWidget);
   });
 
+  testWidgets('a file PAI made says so', (t) async {
+    final api = _Fake()..seed('a', 'mine.txt', 'uploaded');
+    api.docs['b'] = UploadedDoc.fromJson({'id': 'b', 'filename': 'report.txt', 'size': 9, 'made_by_pai': true});
+    await _open(t, api);
+    expect(find.textContaining('Made by PAI'), findsOneWidget);
+  });
+
   testWidgets('with "start indexing after upload" off the file just stays uploaded', (t) async {
     final api = _Fake();
     await _open(t, api, pick: () async => const PickedUpload('a.txt', [1]));

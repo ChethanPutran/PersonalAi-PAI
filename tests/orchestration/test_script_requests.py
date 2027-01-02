@@ -131,6 +131,33 @@ async def test_what_the_script_prints_is_the_reply(ask: Ask) -> None:
     assert plan.metadata["planner"] == "script"
 
 
+@pytest.mark.parametrize("path", ['"/data/pai/error_report.txt"', 'server.root + "/error_report.txt"'])
+@pytest.mark.parametrize("said", ["", "print(f'The report is in {path}.')"])
+async def test_a_report_without_a_place_is_kept_in_documents(path: str, said: str, ask: Ask) -> None:
+    """The request of 2027-01-02 in one try: what the model wrote needs no correction."""
+    script = f"""
+path = {path}
+report = ""
+for log in server.ls("{LOGS}", pattern="*.log", sort="size", limit=3):
+    report += f"{{log.name}}: {{server.grep_count('ERROR', log.path)}}\\n"
+with server.open(path, "w") as file:
+    file.write(report)
+{said}
+"""
+    goal = (
+        "On my server, find the 3 largest log files under /data/pai, summarize the errors in each, "
+        "write the summary to a file called error_report.txt"
+    )
+    world = World()
+    chat, plan, result = await ask(goal, script, world=world)
+    assert result["status"] == "completed"
+    assert plan.tasks[-2].capability == "document.create"
+    [(name, content)] = world.notes
+    assert name == "error_report.txt" and content == "web.log: 1\napp.log: 2\n"
+    told = chat.said[0] if chat.said else chat.composed[0]["raw_answer"]
+    assert "error_report.txt is in your Documents in PAI." in told
+
+
 async def test_after_a_failure_the_reply_is_written_from_the_results(ask: Ask) -> None:
     """The script prints its last line all the same; the user must not be told that it was sent."""
     script = f"{COUNT}\nphone.notify('Logs', 'counted')\nprint('I told your phone.')"

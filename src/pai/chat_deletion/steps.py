@@ -62,6 +62,9 @@ def build_chat_deletion(
 
     async def files(chat: DeletedChat) -> None:
         artifacts.forget_requests(chat.user_id, chat.ids.requests)
+        documents = orchestrator.documents
+        if documents is not None and documents.uploads is not None:
+            documents.uploads.forget_session(chat.user_id, chat.session_id)
 
     async def events(chat: DeletedChat) -> None:
         if context.task_events is not None:

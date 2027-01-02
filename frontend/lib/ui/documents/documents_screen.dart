@@ -362,6 +362,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     final busy = _busy.contains(d.id);
     final detail = <String>[
       formatBytes(d.size),
+      if (d.madeByPai) 'Made by PAI',
       if (d.status == 'indexed' || d.status == 'stopped') '${d.chunks} passages',
       if (d.active && d.percent != null) '${d.percent!.toStringAsFixed(0)}%',
     ].join(' · ');
