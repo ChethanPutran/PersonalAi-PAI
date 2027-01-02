@@ -77,7 +77,7 @@
 | PAI-ORCH-038 | [Explore, Then Act](01_orchestration/dag_planner/explore_then_act.md) | Approved | **Partial** |
 | PAI-ORCH-039 | [Intelligent Executor](01_orchestration/execution_engine/intelligent_executor.md) | Draft | **In Progress** (phases 0 to 2 done, step repair off) |
 | PAI-ORCH-040 | [From Planner to Assistant](01_orchestration/assistant_direction.md) | Draft | **In Progress** (step repair and situation awareness built, both off) |
-| PAI-ORCH-041 | [Tool Search](01_orchestration/dag_planner/tool_search.md) | Draft | **Not Started** |
+| PAI-ORCH-041 | [Tool Search](01_orchestration/dag_planner/tool_search.md) | Implemented | **Completed** |
 | PAI-ORCH-042 | [Script Plans](01_orchestration/dag_planner/script_plans.md) | Draft | **In Progress** (P1 to P9 built; the default since 2027-01-02, P10 open) |
 | PAI-ORCH-043 | [Script Language and Interpreter](01_orchestration/dag_planner/script_language.md) | Draft | **Implemented** (P1; nothing uses it yet) |
 | PAI-ORCH-044 | [Script Compiler](01_orchestration/dag_planner/script_compiler.md) | Draft | **In Progress** (P2 and P3 built: straight scripts run end to end with `orchestration.plan_language: script`, the default since 2027-01-02; P4 built: conditions, `try`, loops that read; P6 built: going on after a failed step, `more(...)`, looking first, worded steps of skills) |

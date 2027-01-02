@@ -80,12 +80,13 @@ GOALS = [  # (goal, any of these tools does it)
 ]
 
 
-async def measure(run_model: bool) -> None:
+async def measure(run_model: bool, search: bool) -> None:
     """Print the goals whose tool was hidden, and with ``run_model`` what was planned for them."""
     from sentence_transformers import SentenceTransformer
 
     from pai.common.enums.planning import PlanLanguage
     from pai.planning.capability_index import CapabilityIndex
+    from pai.planning.tool_search import ToolSearchSettings
     from pai_trace.tracer import get_tracer
     from tests.planning.live import fleet, harness
 
@@ -101,6 +102,7 @@ async def measure(run_model: bool) -> None:
     await index.warm(offered)
     planner.plan_language = PlanLanguage.SCRIPT
     planner.script_changing_loops = True
+    decomposer.tool_search = ToolSearchSettings(on_refusal=search)
     hidden = []
     for number, (goal, names) in enumerate(GOALS):
         context = {
@@ -135,11 +137,12 @@ def main() -> None:
     """Command line."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--run", action="store_true", help="plan the hidden goals with the model")
+    parser.add_argument("--search", action="store_true", help="with tool_search_on_refusal on")
     args = parser.parse_args()
     if args.run and not os.environ.get("PAI_LIVE_LLM_URL"):
         parser.error("set PAI_LIVE_LLM_URL and PAI_LIVE_LLM_API_KEY")
     os.environ.setdefault("PAI_LIVE_LLM_URL", "http://unused.invalid/v1")
-    asyncio.run(measure(args.run))
+    asyncio.run(measure(args.run, args.search))
 
 
 if __name__ == "__main__":

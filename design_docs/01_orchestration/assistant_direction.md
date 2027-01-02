@@ -187,12 +187,12 @@ Every phase of every stage, in the order to build them. A phase is one pull requ
 | Order | Phase | What | Design | Needs | Status |
 |---|---|---|---|---|---|
 | 1 | E0 | Plugin error codes have a class | PAI-ORCH-039 4.3 | | Done (PR #676) |
-| 2 | T1 | Search the hidden tools before saying "I can't" | PAI-ORCH-041 | | Measured, not built (2 to 3 of 50) |
+| 2 | T1 | Search the hidden tools before saying "I can't" | PAI-ORCH-041 | | Done (2027-01-02), off by default: no measured gain |
 | 3 | E1 | Step repair, switched off | PAI-ORCH-039 10.1 | E0 | Done (PR #718), off by default |
 | 4 | E2 | Execution scenarios, decide the default | PAI-ORCH-039 10.2 | E1 | Done (PR #719): step repair stays off |
 | 5 | S1 | Situation service and `situation.get` | PAI-MEM-013 | | Done (PRs #721, #722), off by default |
 | 6 | S2 | Situation in the planner | PAI-MEM-013 | S1 | Done (PRs #723, #726, #731), off by default |
-| 7 | T2 | The planner can ask for a tool | PAI-ORCH-041 | T1 | Not built (T1 numbers; scripts have `get()`) |
+| 7 | T2 | The planner can ask for a tool | PAI-ORCH-041 | T1 | Done (2027-01-02, JSON plans only), off by default: the model did not ask |
 | 8 | E3 | Look first | PAI-ORCH-039 10.3 | E2 | Covered for scripts (`more(...)`, PR #710); not built for the JSON fallback |
 | 9 | R1 | Measure `plan_lessons` | PAI-MEM-014 | | Done: stays off, no script pitfalls |
 | 10 | R2 | Repair lessons | PAI-MEM-014 | E1 | Done (2027-01-02), off by default |

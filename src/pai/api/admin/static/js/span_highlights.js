@@ -7,7 +7,7 @@ const pct = (v) => (num(v) == null ? '' : ` (${v}%)`);
 
 /** Capability retrieval (what the planner was shown): set on `decomposer.decompose` when orchestration.capability_retrieval is on. */
 export function retrievalRows(a = {}) {
-  if (a.retrieval == null && a.retrieval_by == null) return [];
+  if (a.retrieval == null && a.retrieval_by == null) return searchRows(a);
   const rows = [['Capability retrieval', String(a.retrieval ?? '—') + (a.retrieval_by && a.retrieval_by !== 'none' ? ` · decided by ${a.retrieval_by}` : '')]];
   if (num(a.retrieval_shown) != null && num(a.retrieval_of) != null) rows.push(['Capabilities shown', `${a.retrieval_shown} of ${a.retrieval_of}`]);
   if (num(a.retrieval_tokens_full) != null) {
@@ -19,7 +19,14 @@ export function retrievalRows(a = {}) {
   if (groups.length) rows.push(['Families shown', groups.map((g) => `${g.family} (${g.ids.length})`).join(', ')]);
   if (Array.isArray(a.retrieval_hidden_families) && a.retrieval_hidden_families.length) rows.push(['Families left out', a.retrieval_hidden_families.join(', ')]);
   if (num(a.retrieval_select_ms) != null) rows.push(['Selection time', fmtMs(a.retrieval_select_ms)]);
-  return rows;
+  return [...rows, ...searchRows(a)];
+}
+
+/** A search of the tools that were not shown (PAI-ORCH-041): who asked, and what it found among how many. */
+function searchRows(a) {
+  if (!Array.isArray(a.tool_search_found)) return [];
+  const found = a.tool_search_found.length ? a.tool_search_found.join(', ') : 'nothing';
+  return [['Found by search', `${found} (asked by ${a.tool_search_by ?? '—'}, ${a.tool_search_of ?? '?'} hidden)`]];
 }
 
 /** The capabilities the planner was offered (`retrieval_shown_ids`), grouped by family: [{family, ids}]. */

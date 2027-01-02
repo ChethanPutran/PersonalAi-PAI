@@ -83,6 +83,10 @@ LIVE_GROUPS: dict[str, tuple[str, ...]] = {
     "tool_selection": (
         "orchestration.capability_retrieval",
         "orchestration.capability_retrieval_mode",
+        "orchestration.tool_search_on_refusal",
+        "orchestration.tool_search_by_planner",
+        "orchestration.tool_search_limit",
+        "orchestration.tool_search_max_asks",
         "orchestration.capability_retrieval_families",
         "orchestration.capability_keyword_ranking",
         "orchestration.capability_rag_families",

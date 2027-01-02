@@ -11,10 +11,14 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
+from pai.planning.tool_search import FIND_TOOLS
 
-def capability_enum_schema(capability_ids: Iterable[str]) -> dict[str, Any]:
-    """An array of task objects whose ``capability`` is one of ``capability_ids``."""
-    return {
+
+def capability_enum_schema(capability_ids: Iterable[str], *, may_ask: bool = False) -> dict[str, Any]:
+    """An array of task objects whose ``capability`` is one of ``capability_ids``.
+
+    ``may_ask``: or the object that asks for tools which were not shown (``tool_search``)."""
+    plan = {
         "type": "array",
         "items": {
             "type": "object",
@@ -29,3 +33,7 @@ def capability_enum_schema(capability_ids: Iterable[str]) -> dict[str, Any]:
         },
         "minItems": 1,
     }
+    if not may_ask:
+        return plan
+    ask = {"type": "object", "properties": {FIND_TOOLS: {"type": "string"}}, "required": [FIND_TOOLS]}
+    return {"anyOf": [plan, ask]}

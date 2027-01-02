@@ -73,7 +73,7 @@ from pai.planning.device_hint import (
     source_device_name,
 )
 from pai.planning.did_you_mean import NO_SUCH_TOOL_ADVICE, did_you_mean
-from pai.planning.false_refusal import chosen_for_request, refusal_feedback
+from pai.planning.false_refusal import chosen_for_request, is_refusal, refusal_feedback
 from pai.planning.foreach import ForeachLimits, expected_item_types, plan_foreach
 from pai.planning.large_values import CONTENT_PARAMETERS
 from pai.planning.models import TaskSpec
@@ -104,6 +104,14 @@ from pai.planning.staging import (
     EXPAND_CONTEXT_KEY,
     EXPAND_MAX_TASKS_CONTEXT_KEY,
     continue_offered,
+)
+from pai.planning.tool_search import (
+    SearchAskedBy,
+    ToolSearchSettings,
+    asked_for,
+    found_note,
+    hidden_family_names,
+    search_hidden,
 )
 from pai.planning.tool_text import ASK_IF_UNSPECIFIED_KEY, compact_tools
 from pai.prompts.shrink import planner_steps, shrink
@@ -192,6 +200,9 @@ _CHAT_ASK_CAPABILITY_SPEC = {
     "timeout_seconds": None,
     "targets": [{"device_id": "server", "executor_id": "builtin_executor", "device_type": "server"}],
 }
+
+#: The planner's own search of the hidden tools, kept in the context of the re-render (PAI-ORCH-041, 5.4).
+HIDDEN_FAMILIES_KEY, TOOLS_FOUND_KEY, TOOL_ASKS_KEY = "hidden_families", "tools_found", "tool_asks"
 
 
 class ParameterIssue(BaseModel):
@@ -617,6 +628,8 @@ class GoalDecomposer(Lifecycle):
     task_foreach = False
     #: Set by the orchestrator (orchestration.compact_tool_text): show the tools in their short form (tool_text.py).
     compact_tool_text = False
+    #: Set by the orchestrator (orchestration.tool_search_*): search the tools that were not shown (tool_search.py).
+    tool_search = ToolSearchSettings()
     foreach_limits = ForeachLimits()
 
     def __init__(
@@ -969,6 +982,25 @@ class GoalDecomposer(Lifecycle):
             offer_continue=offer_continue,
         )
 
+    async def search_tools(
+        self,
+        words: str,
+        capabilities: Mapping[str, dict[str, Any]],
+        shown: Collection[str],
+        asked_by: SearchAskedBy,
+        span: Any,
+    ) -> list[str]:
+        """The hidden tools that fit ``words`` (``tool_search``), written to the planning span (a pai_trace span)."""
+        started = time.perf_counter()
+        found = await search_hidden(
+            words, capabilities, shown, index=self.capability_retriever.index, limit=self.tool_search.limit
+        )
+        span.set_attribute("tool_search_by", asked_by.value)
+        span.set_attribute("tool_search_found", found)
+        span.set_attribute("tool_search_of", len(set(capabilities) - set(shown)))
+        span.set_attribute("tool_search_ms", round((time.perf_counter() - started) * 1000, 1))
+        return found
+
     async def _repair_hints(self, user_id: str | None, shown: Mapping[str, Any]) -> list[RepairLesson]:
         """What repaired a step of these tools before. A hint only: a failure to read it never stops a plan."""
         if self.lessons is None or not user_id:
@@ -1005,6 +1037,10 @@ class GoalDecomposer(Lifecycle):
         history_block, summary_text, memory_block = inputs.history, inputs.summary, inputs.memory
         is_retry, offer_continue, user_tz = inputs.is_retry, inputs.offer_continue, inputs.timezone
         folders_text = render_folders_block(list(folder_map.values())) if folder_map else ""
+        asks = int(context.get(TOOL_ASKS_KEY) or 0)
+        may_ask = self.tool_search.by_planner and asks < self.tool_search.max_asks
+        context = {**context, HIDDEN_FAMILIES_KEY: hidden_family_names(capabilities, shown) if may_ask else []}
+        may_ask = may_ask and bool(context[HIDDEN_FAMILIES_KEY])
         if self.guides is not None:
             context = {**context, GUIDES_CONTEXT_KEY: inputs.guides}
         if inputs.situation:
@@ -1063,7 +1099,7 @@ class GoalDecomposer(Lifecycle):
             budget = self.max_tokens
             try:
                 llm_response = await self.llm.generate_request(
-                    self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue),
+                    self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue, may_ask),
                     route=route,
                 )
             except PromptTooLarge as too_big:
@@ -1145,7 +1181,7 @@ class GoalDecomposer(Lifecycle):
                 prompt_tokens_by_part = prompt_breakdown(prompt, prompt_parts)
                 span.set_attribute("prompt_length", len(prompt))
                 llm_response = await self.llm.generate_request(
-                    self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue),
+                    self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue, may_ask),
                     route=route,
                 )
             if (
@@ -1164,7 +1200,7 @@ class GoalDecomposer(Lifecycle):
                 budget *= 2
                 logger.warning("Planner output truncated; retrying with max_tokens={}", budget)
                 llm_response = await self.llm.generate_request(
-                    self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue),
+                    self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue, may_ask),
                     route=route,
                 )
             span.set_attribute(
@@ -1201,6 +1237,20 @@ class GoalDecomposer(Lifecycle):
                 f"Planner LLM response was truncated at max_tokens={budget}. "
                 "The plan JSON is incomplete. Either raise max_tokens "
                 "or reduce the capability list size."
+            )
+
+        wanted = asked_for(response) if may_ask else None
+        if wanted is not None:
+            found = await self.search_tools(wanted, capabilities, shown, SearchAskedBy.MODEL, span)
+            wider = {**shown, **{c: capabilities[c] for c in found}}
+            if found and self._shown_key(goal, context) in self._shown_cache:
+                self._store_shown(self._shown_key(goal, context), wider)  # a correction keeps what was found
+            more = {"shown": wider, "chosen_tools": [*inputs.chosen_tools, *found]}
+            return await self._write_plan(
+                goal,
+                inputs.model_copy(update=more),
+                {**context, TOOL_ASKS_KEY: asks + 1, TOOLS_FOUND_KEY: found_note(found)},
+                span,
             )
 
         # 6. Parse (do NOT fall back on retry —
@@ -1274,9 +1324,13 @@ class GoalDecomposer(Lifecycle):
             )
             # Only a first plan: a correction, a later stage or an outline step that says "I can't" is believed.
             first_plan = not any(context.get(k) for k in ("plan_feedback", "stage_results", "recovery", EXPAND_CONTEXT_KEY))
-            if first_plan and (doubt := refusal_feedback(tasks, inputs.chosen_tools)):
-                span.set_attribute("refusal_checked", inputs.chosen_tools)
-                raise PlanValidationError(doubt)
+            if first_plan and is_refusal(tasks):
+                hidden_fit: list[str] = []
+                if self.tool_search.on_refusal:
+                    hidden_fit = await self.search_tools(goal, capabilities, shown, SearchAskedBy.CODE, span)
+                if doubt := refusal_feedback(tasks, inputs.chosen_tools, hidden_fit):
+                    span.set_attribute("refusal_checked", [*inputs.chosen_tools, *hidden_fit])
+                    raise PlanValidationError(doubt)
             if tasks:
                 self._shown_cache.pop(self._shown_key(goal, context), None)
                 self._remember_capabilities(context.get("session_id"), tasks)
@@ -1640,6 +1694,9 @@ class GoalDecomposer(Lifecycle):
             situation_block=str(context.get(SITUATION_CONTEXT_KEY) or ""),
             lessons_block=str(context.get(LESSONS_CONTEXT_KEY) or ""),
             names_block=str(context.get(NAMES_CONTEXT_KEY) or ""),
+            # PAI-ORCH-041, 5.4: what can be asked for, and what a search found
+            hidden_families=", ".join(context.get(HIDDEN_FAMILIES_KEY) or ()),
+            tools_found=str(context.get(TOOLS_FOUND_KEY) or ""),
         )
         return rendered, template
 
@@ -1650,12 +1707,13 @@ class GoalDecomposer(Lifecycle):
         breakdown: dict[str, int] | None,
         shown: Mapping[str, Any],
         offer_continue: bool | None = None,
+        may_ask: bool = False,
     ) -> LLMRequest:
         """The planning call. With ``constrain_capability_ids`` on, the ``capability`` fields of the answer must be ids
         the planner was shown. The router applies that only for a provider that supports it."""
         schema: dict[str, Any] | None = None
         if self.constrain_capability_ids:
-            schema = capability_enum_schema(self._constrained_ids(shown, offer_continue))
+            schema = capability_enum_schema(self._constrained_ids(shown, offer_continue), may_ask=may_ask)
         return LLMRequest(
             messages=_messages(prompt),
             temperature=0.1,
