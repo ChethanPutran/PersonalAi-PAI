@@ -9,11 +9,14 @@ import 'package:flutter/material.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/pai_links.dart';
+import '../../documents/document_opener.dart';
+import '../../documents/document_view.dart';
 import '../../documents/uploads_api.dart';
 import '../../transfer/transfer_tracker.dart' show formatBytes;
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
 import '../widgets/pai/pai.dart';
+import 'document_viewer.dart';
 
 part 'documents_quiet.dart';
 
@@ -52,6 +55,7 @@ class DocumentsScreen extends StatefulWidget {
     this.onDownload,
     this.saveFile = saveWithDialog,
     this.links,
+    this.opener,
   });
   final DocumentUploadsApi api;
   final Future<PickedUpload?> Function() pickFile;
@@ -69,6 +73,9 @@ class DocumentsScreen extends StatefulWidget {
   /// Where a downloaded copy goes: the system save dialog by default; returns false when the user cancels.
   final Future<bool> Function(String name, Uint8List bytes) saveFile;
 
+  /// Opens a file in the device's app for its type; null = the real platform ([DocumentOpener]).
+  final DocumentOpener? opener;
+
   @override
   State<DocumentsScreen> createState() => _DocumentsScreenState();
 }
@@ -85,6 +92,8 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
   // Quiet look: the file open beside the table (null = the first one) and the search text.
   String? _quietSelectedId;
   final _quietSearch = TextEditingController();
+
+  late final DocumentOpener _opener = widget.opener ?? DocumentOpener();
 
   void _set(VoidCallback change) => setState(change);
 
@@ -216,6 +225,93 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       if (mounted) setState(() => _busy.remove(d.id));
     }
   }
+
+  /// Open (PAI-FE-015): text, Markdown, CSV/TSV and pictures in the app's viewer; any other type in the device's
+  /// app for it. A type that could run code when opened (HTML, SVG, programs) is never handed to another app.
+  Future<void> _openDoc(UploadedDoc d) async {
+    if (_busy.contains(d.id)) return;
+    final outside = mayOpenOutside(d.filename);
+    if (previewKindFor(d.filename) == null && !outside) {
+      setState(() => _error = _refusedText(d));
+      return;
+    }
+    if (d.size > kConfirmOpenAboveBytes && !await _confirmLarge(d)) return;
+    if (!mounted) return;
+    setState(() {
+      _busy.add(d.id);
+      _error = null;
+    });
+    try {
+      final bytes = await widget.api.download(d.id);
+      if (!mounted) return;
+      final preview = buildPreview(d.filename, bytes);
+      if (preview != null) {
+        unawaited(
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (viewer) => DocumentViewer(
+                filename: d.filename,
+                preview: preview,
+                onOpenOutside: outside
+                    ? () async {
+                        final problem = await _openOutside(d, bytes);
+                        if (problem != null && viewer.mounted) {
+                          ScaffoldMessenger.maybeOf(viewer)?.showSnackBar(SnackBar(content: Text(problem)));
+                        }
+                      }
+                    : null,
+                onDownload: () => unawaited(_download(d)),
+              ),
+            ),
+          ),
+        );
+      } else if (outside) {
+        final problem = await _openOutside(d, bytes);
+        if (problem != null && mounted) setState(() => _error = problem);
+      } else {
+        setState(() => _error = '${d.filename} is not text, so it cannot be shown here. Download it instead.');
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = _plain(e, 'Could not open ${d.filename}'));
+    } finally {
+      if (mounted) setState(() => _busy.remove(d.id));
+    }
+  }
+
+  /// Hands the file to the device's app for its type. Returns what to tell the user when it did not open.
+  Future<String?> _openOutside(UploadedDoc d, List<int> bytes) async {
+    final ext = extensionOf(d.filename);
+    final type = ext.isEmpty ? 'this kind of file' : '.$ext files';
+    return switch (await _opener.open(d.id, d.filename, bytes)) {
+      OpenOutcome.opened => null,
+      OpenOutcome.noApp => 'No app on this device opens $type. Download it instead.',
+      OpenOutcome.notAllowed => _refusedText(d),
+      OpenOutcome.unsupported => 'Opening files in another app is not available here. Download it instead.',
+      OpenOutcome.failed => 'Could not open ${d.filename}.',
+    };
+  }
+
+  String _refusedText(UploadedDoc d) =>
+      'PAI does not open ${d.filename} in another app, because files of this type can run code. '
+      'Download it if you trust it.';
+
+  Future<bool> _confirmLarge(UploadedDoc d) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('Open a large file?'),
+          content: Text('${d.filename} is ${formatBytes(d.size)}. PAI fetches it to this device to open it.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+            FilledButton(
+              key: const Key('confirm-open'),
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Open'),
+            ),
+          ],
+        ),
+      ) ==
+      true;
 
   Future<void> _delete(UploadedDoc d) async {
     final ok = await showDialog<bool>(
@@ -411,6 +507,18 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
             Wrap(
               spacing: PaiSpacing.xs,
               children: [
+                TextButton.icon(
+                  key: Key('open-${d.id}'),
+                  onPressed: busy ? null : () => unawaited(_openDoc(d)),
+                  icon: const Icon(Icons.visibility_outlined, size: 18),
+                  label: const Text('Open'),
+                ),
+                TextButton.icon(
+                  key: Key('download-${d.id}'),
+                  onPressed: busy ? null : () => unawaited(_download(d)),
+                  icon: const Icon(Icons.download, size: 18),
+                  label: const Text('Download'),
+                ),
                 if (d.canStart)
                   TextButton.icon(
                     key: Key('start-${d.id}'),

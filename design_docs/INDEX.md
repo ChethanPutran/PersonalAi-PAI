@@ -286,6 +286,7 @@
 | PAI-FE-012 | [Voice Call That Outlives Its Screen](13_frontend/voice_call_bubble.md) | Approved | Implemented |
 | PAI-FE-013 | [Request Timing in the Chat Progress](13_frontend/request_timing.md) | Approved | Implemented |
 | PAI-FE-014 | [Activity Feed in the Chat](13_frontend/activity_feed.md) | Approved | Implemented |
+| PAI-FE-015 | [Opening a Document from the Documents Tab](13_frontend/document_open.md) | Approved | Implemented |
 
 ## Architecture Decision Records
 | ADR | Title | Status |

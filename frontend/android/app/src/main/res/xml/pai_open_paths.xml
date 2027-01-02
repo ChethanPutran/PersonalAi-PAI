@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The ONLY folder the FileProvider shares: copies of documents the user chose to open in another app
+     (lib/documents/document_opener.dart, files/FileOpener.kt). Nothing else in the app's storage is reachable. -->
+<paths>
+    <cache-path name="pai_open" path="pai_open/" />
+</paths>

@@ -4,6 +4,7 @@ part of 'documents_screen.dart';
 // badge, name, size, search state) with a drop box under it, and the selected file beside it with its actions. Phone:
 // the newest file as a card with its main actions, the others as rows; a row opens the file as a page in the tab.
 // Upload, index, stop, cancel, remove from the index and delete call the same DocumentUploadsApi methods as the HUD.
+// Open (PAI-FE-015) shows the file in the app's viewer or hands it to the device's app.
 
 /// The file type shown on a badge: "PDF", "XLSX"... and its colour.
 (String, Color) _docKind(String filename) {
@@ -461,6 +462,17 @@ extension _QuietDocuments on _DocumentsScreenState {
         background: phone ? null : d.raised,
         dividerIndent: 42,
         children: [
+          PaiRow(
+            key: Key('open-${doc.id}'),
+            leading: PaiIcon(PaiGlyphs.eye, size: 16, color: d.accentText),
+            title: 'Open',
+            chevron: false,
+            trailing: Text(
+              previewKindFor(doc.filename) != null ? 'In PAI' : 'In its app',
+              style: TextStyle(fontSize: 12.5, color: p.muted),
+            ),
+            onTap: busy ? null : () => unawaited(_openDoc(doc)),
+          ),
           if (ask != null) ...[
             PaiRow(
               key: Key('ask-${doc.id}'),
@@ -648,6 +660,7 @@ extension _QuietDocuments on _DocumentsScreenState {
     final ask = widget.onAsk;
     final busy = _busy.contains(doc.id);
     final actions = <(Key, PaiGlyph, String, VoidCallback?)>[
+      (Key('open-${doc.id}'), PaiGlyphs.eye, 'Open', busy ? null : () => unawaited(_openDoc(doc))),
       if (ask != null) ...[
         (Key('ask-${doc.id}'), PaiGlyphs.assistant, 'Ask', () => ask(doc, 'About ${doc.filename}: ')),
         (Key('summarize-${doc.id}'), PaiGlyphs.file, 'Summarize', () => ask(doc, 'Summarize ${doc.filename}')),
