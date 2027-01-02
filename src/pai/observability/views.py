@@ -12,9 +12,11 @@ from typing import Any
 
 from pai.tasks.values import describe_output
 from pai_trace.code_refs import code_refs, origin_text
-from pai_trace.sensitive import mask_parameters, mask_result, result_is_sensitive
+from pai_trace.redact import redact, truncate
+from pai_trace.sensitive import mask_parameters, mask_result, result_capture_mode, result_is_sensitive
 
 MAX_CAUSE_CHAIN = 4
+MAX_PASSED_CHARS = 1000  # of one text among the values a step got: the span of the step it came from has all of it
 
 
 def _val(x: Any) -> Any:
@@ -49,6 +51,16 @@ def task_spec_view(spec: Any) -> dict[str, Any]:
         return view
     except Exception as exc:  # noqa: BLE001 - defensive  # pragma: no cover
         return {"id": getattr(spec, "id", None), "view_error": f"{type(exc).__name__}: {exc}"}
+
+
+def passed_values_view(capability: str | None, values: dict[str, Any]) -> dict[str, Any] | None:
+    """The values a script worked out for a step, or ``None`` when they may not be kept.
+
+    They come from the results of earlier steps, so only ``tracing.tool_results: full`` (development) keeps them."""
+    if result_capture_mode() != "full":
+        return None
+    shown: dict[str, Any] = truncate(redact(mask_parameters(capability, dict(values))), MAX_PASSED_CHARS)
+    return shown
 
 
 def plan_view(plan: Any) -> dict[str, Any]:

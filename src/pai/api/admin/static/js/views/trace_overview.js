@@ -21,7 +21,7 @@ const shortId = (id) => (id && id.length > 12 ? `${id.slice(0, 8)}…` : id || '
 const dash = (v) => (v == null || v === '' ? '—' : v);
 
 /** A value (any JSON or text) as a pretty tree; long ones collapsed behind a summary that says how big they are. */
-function valueBlock(title, value, { cls = '', open = null } = {}) {
+export function valueBlock(title, value, { cls = '', open = null } = {}) {
   if (value == null || (typeof value === 'object' && !Array.isArray(value) && !Object.keys(value).length)) {
     return h('div', { class: 'ov-value ov-empty' }, h('span', { class: 'ov-value-title' }, title), h('span', { class: 'faint' }, ' none recorded'));
   }

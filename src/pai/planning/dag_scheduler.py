@@ -18,7 +18,7 @@ from pydantic import ValidationError
 
 from pai.core.lifecycle import Lifecycle
 from pai.event_bus.events import EventType
-from pai.observability.views import error_view, task_result_view, task_spec_view
+from pai.observability.views import error_view, passed_values_view, task_result_view, task_spec_view
 from pai.orchestration.execution_context import ExecutionContext
 from pai.planning.artifacts import (
     ALL_ENTRIES,
@@ -336,6 +336,7 @@ class DAGScheduler(Lifecycle):
             max_concurrency=self.max_concurrency,
             request_id=context.request_id,
             tasks=[task_spec_view(t) for t in tasks],
+            **({"script": script.for_trace()} if script is not None else {}),
         ) as dag_span:
             tasks = [self._with_implied_dependencies(t) for t in tasks]
             if self.resource_locks and script is None:  # the steps of a script are in order already
@@ -459,10 +460,16 @@ class DAGScheduler(Lifecycle):
                         span.set_error(str(exc))
                         return _script_problem(task_spec.id, exc)
                     span.set_attribute("outcome", type(prepared).__name__)
+                    if isinstance(prepared, Rounds):
+                        shown = [_round_view(task_spec.capability, one.start) for one in prepared.rounds]
+                        span.set_attribute("rounds", shown)
+                    if isinstance(prepared, Blocked):
+                        span.set_attribute("needs", prepared.step)
                     if not isinstance(prepared, Ready | Rounds):
                         return prepared
                     if isinstance(prepared, Ready):
-                        span.set_attribute("inputs", prepared.records)
+                        for key, kept in _round_view(task_spec.capability, prepared).items():
+                            span.set_attribute(key, kept)
                         span.set_attribute("tainted_inputs", prepared.metadata.get(TAINTED_INPUTS_KEY) or [])
                 if isinstance(prepared, Rounds):
                     return await run_rounds(task_spec, prepared.rounds)
@@ -942,6 +949,8 @@ class DAGScheduler(Lifecycle):
                         **routing,
                     ),
                 )
+            if reused:
+                dag_span.set_attribute("reused", reused)
             for tid in reused:  # after the loop above, so every reused listing's handle is already known
                 if tid not in fanouts:
                     _note_selection(task_map[tid], handles, selections)
@@ -1880,6 +1889,16 @@ def _gap(child: _Child, error: str, failure_class: str | None) -> ForeachItemRes
     """Its entry in the result when it gave nothing."""
     gap = failure_entry(child.entry.index, child.entry.item, error, failure_class)
     return gap.model_copy(update={"round": child.entry.round})
+
+
+def _round_view(capability: str | None, start: Ready | Blocked | ScriptStepError) -> dict[str, Any]:
+    """For the trace: what one call of a script got, or why it cannot be made."""
+    if isinstance(start, Blocked):
+        return {"needs": start.step}
+    if isinstance(start, ScriptStepError):
+        return {"problem": str(start)}
+    values = passed_values_view(capability, start.parameters)
+    return {"inputs": start.records, **({"values": values} if values is not None else {})}
 
 
 def _round_child(parent: TaskSpec, index: int, one: Round, count: int) -> _Child:

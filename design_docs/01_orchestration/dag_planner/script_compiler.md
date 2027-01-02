@@ -348,7 +348,7 @@ sets of 5.1 and not from the actual path through the script, so it can only be t
 - **A path of a file the step makes** may also use names from another device and the folder of a listed file: `laptop.cp(..., laptop.documents + "/" + phone_file.name)`.
 - **A whole folder is not lost by an empty name**: `server.rm("/data/pai" + "/" + name)` with an empty `name` is refused, unless the script writes that path out.
 - `..` is refused in every path that is worked out.
-- Values are hidden in traces and events like those of a `$ref`. The span `script.prepare:<step>` has the outcome, the sources, kind and size.
+- Values are hidden in traces and events like those of a `$ref`. The span `script.prepare:<step>` has the outcome, the sources, kind and size. With `tracing.tool_results: full` (development) it also has the values, and `dag.execute` has the place of every call in the text: the Script tab of the admin Traces ([PAI-OBS-014](../../07_observability/script_trace_view.md)).
 - `DagResult.not_needed` and the count in the snapshot are left out when empty, so JSON plans give the same records as before.
 
 Tests: `test_script_run.py` on simulated devices (`tests/planning/script/world.py`), and `test_script_run_random.py`: 150 random scripts run with random delays and do the same as real Python (files, notifications, printed

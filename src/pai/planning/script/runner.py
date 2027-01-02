@@ -49,6 +49,7 @@ from pai.planning.script.program import Program
 from pai.planning.script.record import SCRIPT_KEY, ScriptRecord, digest
 from pai.planning.script.shell_names import ResultView
 from pai.planning.script.table import makes_path, takes_file
+from pai.planning.script.trace_view import script_view
 from pai.planning.taint import CONDITION, TAINTED_INPUTS_KEY
 from pai.security.risk.effects import CapabilityEffect, effect_of
 from pai.tasks.values import describe_output
@@ -153,6 +154,10 @@ class ScriptRunner:
     def given(self) -> Mapping[str, str]:
         """The calls that are never made, and the results of earlier plans they stand for."""
         return self._program.given
+
+    def for_trace(self) -> dict[str, Any]:  # Any: JSON
+        """The script as the admin panel shows it: its lines, and where the call of each step stands."""
+        return script_view(self._program).model_dump(mode="json")
 
     @property
     def wants_more(self) -> bool:

@@ -14,6 +14,7 @@ import { llmCallsFromEvents, speechStepsFromEvents, callLabel, cumulative, total
 import { diagnosisRows } from '../diagnosis.js';
 import { highlightRows, repeatSummary, retrievalSummary, shownGroups } from '../span_highlights.js';
 import { buildOverview } from '../trace_overview_model.js';
+import { createScriptPanel } from './trace_script.js';
 import { renderOverview } from './trace_overview.js';
 import { selectionBlock } from './tool_selection.js';
 import { selectionSteps } from '../tool_selection_model.js';
@@ -73,7 +74,7 @@ export async function mount(container, ctx) {
   // opens as its own page (breadcrumb back to the list) instead of the HUD's three resizable panes. Same data, same ids.
   const quiet = isQuiet(); let textQuery = '';
   let selectedTraceId = null; let selectedNodeId = null; let summary = null; let events = []; let flat = []; let expanded = new Set(); let treeFilter = '';
-  let stream = null; let listTimer = null; let traceTimer = null; let traces = [];
+  let stream = null; let listTimer = null; let traceTimer = null; let traceAgain = false; let traces = [];
 
   // ---------------------------------------------------------------- DOM
   const fUser = h('input', { class: 'input', id: 'filter-user', placeholder: 'user_id', 'aria-label': 'Filter by user id', onchange: () => loadTraces() });
@@ -113,19 +114,21 @@ export async function mount(container, ctx) {
   const planPanel = h('div', { class: 'plan-table hidden', id: 'trace-plan', 'aria-label': 'Plan versus what happened' });
   // Overview (what the request did, one page) or Spans (the tree and its detail pane). Remembered per browser.
   let view = 'overview';
-  try { const v = localStorage.getItem(LS_VIEW); view = v === 'spans' || (v === 'raw' && quiet) ? v : 'overview'; } catch { /* storage blocked: overview */ }
+  try { const v = localStorage.getItem(LS_VIEW); view = v === 'spans' || v === 'script' || (v === 'raw' && quiet) ? v : 'overview'; } catch { /* storage blocked: overview */ }
   let chain = { forId: null, linked: [], truncated: false, failed: false };
   const overviewPanel = h('div', { class: 'trace-overview hidden', id: 'trace-overview', role: 'tabpanel', 'aria-label': 'Overview of this request' });
   const viewTab = (id, label, title) => h('button', { class: 'tab', type: 'button', role: 'tab', id: `trace-view-${id}`, title, 'aria-selected': String(view === id), onclick: () => setView(id) }, label);
   const viewTabs = h('div', { class: 'tabs trace-views hidden', role: 'tablist', 'aria-label': 'Trace view' },
     viewTab('overview', 'Overview', 'Tool calls, model calls, memory, tasks and what the planner saw, on one page'),
+    viewTab('script', 'Script', 'The script of this request: the lines that run now, and the values each call got'),
     viewTab('spans', 'Spans', 'The span tree and the detail of each span'),
     quiet ? viewTab('raw', 'Raw', 'Every recorded event of this trace as JSON') : null);
+  const script = createScriptPanel({ onOpen: (nodeId) => openSpan(selectedTraceId, nodeId) });
   const rawPanel = h('div', { class: 'q-trace-raw hidden', id: 'trace-raw', role: 'tabpanel', 'aria-label': 'Raw events of this trace' });
   const traceBody = h('div', { class: 'trace-body' }, h('div', { class: 'tree-pane' }, h('div', { class: 'tree-toolbar' }, tSearch, expandBtn, collapseBtn, usageBtn), tree), sp2, detail, usagePanel);
   const crumb = quiet ? h('nav', { class: 'q-crumb', 'aria-label': 'Breadcrumb' },
     h('button', { type: 'button', class: 'linkish', id: 'trace-back', onclick: () => closeTrace() }, icon('chevron'), 'Traces'), h('span', { class: 'faint' }, '/'), h('code', { id: 'trace-crumb-id' })) : null;
-  const detailPanel = h('div', { class: 'card traces-detail' }, crumb, head, stats, whyPanel, viewTabs, overviewPanel, planPanel, rawPanel, traceBody);
+  const detailPanel = h('div', { class: 'card traces-detail' }, crumb, head, stats, whyPanel, viewTabs, overviewPanel, script.el, planPanel, rawPanel, traceBody);
   const root = h('div', { class: quiet ? 'page fit traces q-traces q-list-mode' : 'traces', id: 'view-traces-root' }, listPanel, sp1, detailPanel);
   if (quiet) {
     // One filter bar above the table: search, status segments (they drive the same #filter-status select), user, errors only.
@@ -226,7 +229,7 @@ export async function mount(container, ctx) {
     }
     list.querySelectorAll('.trace-row').forEach((r) => r.setAttribute('aria-selected', String(r.dataset.id === id)));
     clear(head); head.append(h('div', { class: 'faint', role: 'status' }, 'Loading trace…')); clear(whyPanel); whyPanel.classList.add('hidden');
-    stats.classList.add('hidden'); usagePanel.classList.add('hidden'); planPanel.classList.add('hidden'); viewTabs.classList.add('hidden'); clear(overviewPanel);
+    stats.classList.add('hidden'); usagePanel.classList.add('hidden'); planPanel.classList.add('hidden'); viewTabs.classList.add('hidden'); clear(overviewPanel); script.el.classList.add('hidden'); script.close();
     clear(tree); tree.append(h('div', { class: 'empty-inline' }, 'Loading…'));
     clear(detail); detail.append(h('div', { class: 'placeholder' }, 'Select a node in the tree'));
     try {
@@ -237,13 +240,28 @@ export async function mount(container, ctx) {
       loadChain(id);
     } catch (e) { clear(head); head.append(h('div', { class: 'err-text', role: 'alert' }, e.message)); }
   }
-  function scheduleTraceRefresh() {
-    clearTimeout(traceTimer);
+  // One refresh at a time, and while events keep coming still one every 300 ms (slower for a trace that takes long to
+  // load): a busy request must not push its own refresh away with every event.
+  function scheduleTraceRefresh(delay = 300) {
+    if (traceTimer) { traceAgain = true; return; }
     traceTimer = setTimeout(async () => {
-      const id = selectedTraceId; if (!id) return;
-      const keep = new Set(expanded); const sel = selectedNodeId;
-      try { await fetchTrace(id); if (!alive || id !== selectedTraceId) return; expanded = keep; renderHead(); renderStats(); renderPlan(); renderUsage(); renderTree(); if (sel) preserveScroll(detail, () => renderDetail(sel)); loadChain(id); } catch { /* next event retries */ }
-    }, 300);
+      const began = performance.now(); traceAgain = false;
+      await refreshTrace();
+      traceTimer = null;
+      if (alive && traceAgain) scheduleTraceRefresh(Math.max(300, 3 * (performance.now() - began)));
+    }, delay);
+  }
+  async function refreshTrace() {
+    const id = selectedTraceId; if (!id) return;
+    const keep = new Set(expanded); const sel = selectedNodeId;
+    try {
+      await fetchTrace(id);
+      if (!alive || id !== selectedTraceId) return;
+      expanded = keep; renderHead(); renderStats(); renderPlan(); renderUsage(); renderTree();
+      if (view === 'script') script.update(id, events);
+      if (sel) preserveScroll(detail, () => renderDetail(sel));
+      loadChain(id);
+    } catch { /* next event retries */ }
   }
 
   // Download the whole trace (cut values restored) as one JSON file, for bug reports.
@@ -311,15 +329,18 @@ export async function mount(container, ctx) {
     applyView();
   }
   function applyView() {
-    const ov = view === 'overview'; const raw = view === 'raw';
+    const ov = view === 'overview'; const raw = view === 'raw'; const sc = view === 'script';
     viewTabs.classList.remove('hidden');
     viewTabs.querySelectorAll('.tab').forEach((t) => t.setAttribute('aria-selected', String(t.id === `trace-view-${view}`)));
     overviewPanel.classList.toggle('hidden', !ov);
-    traceBody.classList.toggle('hidden', ov || raw);
+    script.el.classList.toggle('hidden', !sc);
+    if (!sc) script.close();
+    traceBody.classList.toggle('hidden', ov || raw || sc);
     rawPanel.classList.toggle('hidden', !raw);
     if (raw) { planPanel.classList.add('hidden'); renderRaw(); return; }
-    if (ov) planPanel.classList.add('hidden'); else renderPlan();
+    if (ov || sc) planPanel.classList.add('hidden'); else renderPlan();
     if (ov) renderOverviewPanel();
+    if (sc) script.update(selectedTraceId, events);
   }
   // Linked traces (an agent's tool calls, the agent run a request started, the run a tool call belongs to) come from
   // GET /system/traces/{id}/chain; the overview shows the trace alone until they arrive, or if they cannot be loaded.
@@ -390,7 +411,7 @@ export async function mount(container, ctx) {
   function renderPlan() {
     const pv = planVsReality(flat);
     clear(planPanel);
-    if (!pv || !pv.rows.length || view === 'overview') { planPanel.classList.add('hidden'); return; }
+    if (!pv || !pv.rows.length || view === 'overview' || view === 'script') { planPanel.classList.add('hidden'); return; }
     planPanel.classList.remove('hidden');
     const fmtParams = (p) => { const t = JSON.stringify(p); return t.length > 60 ? `${t.slice(0, 57)}…` : t; };
     put(planPanel, h('div', { class: 'section-title' }, `Plan ${pv.planId || ''} — ${pv.rows.length} step${pv.rows.length === 1 ? '' : 's'}`),
@@ -614,5 +635,5 @@ export async function mount(container, ctx) {
   await loadTraces();
   if (ctx.param) selectTrace(ctx.param);        // deep link: #/traces/<trace id> (e.g. from a failed task)
   if (fLive.checked) startStream();
-  return { unmount() { alive = false; stopStream(); clearTimeout(listTimer); clearTimeout(traceTimer); unsplit.forEach((f) => f()); } };
+  return { unmount() { alive = false; script.close(); stopStream(); clearTimeout(listTimer); clearTimeout(traceTimer); unsplit.forEach((f) => f()); } };
 }
