@@ -29,6 +29,10 @@ from pai.planning.step_summary import MAX_SUMMARY_CHARS, NOTHING_FOUND, REPORTED
         ({"ok": False, "error": "disk full"}, REPORTED_FAILURE),
         ({"ok": True, "data": {"ok": False}}, REPORTED_FAILURE),
         ({"text": "a\nb", "truncated": True}, "2 lines (cut short)"),
+        ({"id": "n1", "title": "Milk", "body": "two litres", "tags": [], "links": []}, "10 characters"),
+        ({"id": "n1", "title": "Milk", "body": "", "tags": ["shopping"], "links": []}, NOTHING_FOUND),
+        ({"tags": [{"tag": "shopping", "notes": 2}]}, "1 tag"),
+        ({"text": "- a\n- b", "count": 2, "missing_fields": []}, "2 lines"),
     ],
 )
 def test_the_line_says_what_the_step_produced(output, line):
