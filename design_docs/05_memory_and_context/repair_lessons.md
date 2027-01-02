@@ -10,8 +10,8 @@
 | Status | Draft |
 | Implementation status | Not started |
 | Owner | Chethan |
-| Created / Updated | 2026-12-31 / 2026-12-31 |
-| Version | 1.0 |
+| Created / Updated | 2026-12-31 / 2027-01-02 |
+| Version | 1.1 |
 | Related | [assistant_direction.md](../01_orchestration/assistant_direction.md) (PAI-ORCH-040: this is its stage 3), [plan_lessons.md](plan_lessons.md) (PAI-MEM-009), [memory_provenance.md](memory_provenance.md) (PAI-MEM-012), [memory_safety_guard.md](memory_safety_guard.md) (PAI-MEM-003), [intelligent_executor.md](../01_orchestration/execution_engine/intelligent_executor.md) (PAI-ORCH-039) |
 | Implementation references | Existing: `planning/lessons.py`, `memory/procedural.py`, `memory/manager.py`, `memory/session_forget.py`. New (proposed): `memory/repair_lessons.py`, `memory/known_names.py`, `api/routes/learned.py` |
 
@@ -187,8 +187,34 @@ One pull request per phase. **Rollback:** the switches. Stored rows are then not
 - Only one changed parameter is learned. Two at once say nothing certain about either.
 - A lesson is per tool, not per device. Section 5.2 is per device, because names are.
 
-## 12. Change History
+## 12. Build design (checked against the code, 2027-01-02)
+
+Where this section and an earlier one differ, this section is the newer one. It changes no fixed decision.
+
+### What the draft does not say
+
+| Topic | What to build |
+|---|---|
+| New tables | `repair_lessons` (R2), name proposals and known names (R4). Lessons with `sources` join `storage/session_purge.py` or a step of `chat_deletion/steps.py`; every table joins user deletion (`tests/storage/test_user_deletion.py`). Backups take all tables by themselves |
+| Script plans | `plan_lessons` codes come from the JSON checker. Script mistakes have their own codes (`ScriptErrorCode`) and teach nothing today. R1 measures JSON; in the same run it counts script corrections by code, and script pitfalls are built only if they repeat |
+| Hints in scripts | Written with script names (`server.docker.ps`) by the catalogue's table; the lesson stores capability ids |
+| Where the block goes | A field of `PlanningInputs`, beside `situation`, in both prompts |
+| A write from a replan | `RecoveryFlow.replan` knows the failed and the replacing call; `remember_repair` is called there and by `StepRepairer`, never from a script written again (it may change more than one value) |
+
+### Work items
+
+| Phase | Pull requests |
+|---|---|
+| R1 | Runner switch, measurement, decision in `plan_lessons.md`. No product code unless the decision changes a default |
+| R2 | (a) model, repository, write rules, forgetting, section 6 tests. (b) the two readers and the prompt versions |
+| R3 | (a) routes. (b) web page and app screen, both looks |
+| R4 | (a) proposals, confirm and decline routes, guard. (b) buttons, planner line, stale handling |
+
+**Done when** additionally: deleting a chat and deleting a user leave no row (tests).
+
+## 13. Change History
 
 | Version | Date | Change |
 |---|---|---|
 | 1.0 | 2026-12-31 | First design |
+| 1.1 | 2027-01-02 | Build design added after checking the draft against the code |

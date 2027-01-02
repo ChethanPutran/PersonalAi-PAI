@@ -10,8 +10,8 @@
 | Status | Draft |
 | Implementation status | Not started |
 | Owner | Chethan |
-| Created / Updated | 2026-12-31 / 2026-12-31 |
-| Version | 1.0 |
+| Created / Updated | 2026-12-31 / 2027-01-02 |
+| Version | 1.1 |
 | Related | [assistant_direction.md](../01_orchestration/assistant_direction.md) (PAI-ORCH-040: this is its stage 4), [watchers.md](watchers.md) (PAI-AGT-004), [situation.md](../05_memory_and_context/situation.md) (PAI-MEM-013), [skills.md](../01_orchestration/skills.md) (PAI-ORCH-023), [notifications.md](../04_communication/notifications.md) (PAI-COM-007) |
 | Implementation references | Existing: `notifications/recorder.py` (`RecordingNotifier`), `notifications/feed.py`, `scheduler/validation.py` (`ScheduleValidator.preflight`), `scheduler/consent.py`. New (proposed): `pai/suggestions/` |
 
@@ -222,8 +222,37 @@ One pull request per phase. **Rollback:** `enabled` and `act_enabled`. Open offe
 - PAI only knows what watches, transfers, schedules and devices report.
 - An offer is general. "Look at the log" does not know yet that the disk was full; the request finds that out.
 
-## 12. Change History
+## 12. Build design (checked against the code, 2027-01-02)
+
+Where this section and an earlier one differ, this section is the newer one. It changes no fixed decision.
+
+### Corrections to the draft
+
+| Draft says | The code today | What to build |
+|---|---|---|
+| Interrupted requests and device events reach nobody but admins (2, 5.2 `tell`) | The user's notification feed already records finished and failed requests, approvals needed, devices offline and online and failed plugin installs (`notifications/recorder.py`) | `tell` adds only what is missing: disk nearly full, and "work that waits" when a device returns. An offer is attached to the feed entry that exists, never a second entry |
+| Events come from several notifiers | `RecordingNotifier.notify` is the one place watches, agents, transfers and schedules pass through | `SuggestionRules` subscribes there and on the `DEVICE_RESOURCES` event. It reads `data["type"]` and `data["event"]`, never title or body |
+| A rule's consent uses `scheduler/consent.py` plus kind and subject | `binding_hash(user_id, capability, parameters, target_device_id)` has no room for them | A separate `rule_binding_hash` that calls the same canonical form. `binding_hash` does not change: that would revoke every schedule's consent |
+| Acting steps of an accepted offer are tainted `["suggestion"]` | `planning/staging.py` `taint_stage` marks every non-chat task for stage results | One function with the reason as a parameter, used by both, for JSON and script plans |
+
+### Data
+
+`suggestions`, `suggestion_levels` (A1) and `event_rules` (A4) join user deletion; backups take them by themselves. A suggestion keeps a job or file name, not chat text; its `request_id` is cleared when that chat is deleted (`session_purge.py`).
+
+### Work items
+
+| Phase | Pull requests |
+|---|---|
+| A1 | (a) store, levels, limits, quiet hours (pure rules tested alone). (b) the two new kinds, routes, settings screens |
+| A2 | (a) offers, accept and dismiss routes, taint. (b) app and web cards, both looks. (c) the end-to-end watch test on a real device: needs the owner's device |
+| A3 | The other kinds; numbers |
+| A4 | Security review pull request first; then rules |
+
+A2's end-to-end test and A3's two weeks of use cannot be done unattended.
+
+## 13. Change History
 
 | Version | Date | Change |
 |---|---|---|
 | 1.0 | 2026-12-31 | First design |
+| 1.1 | 2027-01-02 | Build design added after checking the draft against the code |

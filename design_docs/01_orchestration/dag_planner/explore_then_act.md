@@ -10,8 +10,8 @@
 | Status | Approved |
 | Implementation status | Partial: after a failure (on by default); not by name, not from `auto` |
 | Owner | Chethan |
-| Created / Updated | 2026-12-30 / 2026-12-30 |
-| Version | 1.4 |
+| Created / Updated | 2026-12-30 / 2027-01-02 |
+| Version | 1.5 |
 | Related | [planning_strategies.md](planning_strategies.md) (PAI-ORCH-031), [staged_planning.md](staged_planning.md) (PAI-ORCH-018), [replan_on_failure.md](replan_on_failure.md) (PAI-ORCH-022), [react_agent_runtime.md](../../11_agents_and_automation/react_agent_runtime.md) (PAI-AGT-001) |
 | Implementation references | `src/pai/planning/explore.py`, `src/pai/orchestration/{explore_flow,explore_repair,recovery_flow}.py`, `src/pai/tasks/private_data.py`, `prompts/planning/explore` |
 
@@ -300,7 +300,22 @@ With 2 runs per scenario these differences are noise. Four scenarios fail with e
 | 3 | Which model for `planner_explore`? | Start with the planner's, compare one stronger model in phase 2 |
 | 4 | On or off by default after a failure? | On |
 
-## 11. Change History
+## 11. Build design (checked against the code, 2027-01-02)
+
+Where this section and an earlier one differ, this section is the newer one. It changes no fixed decision.
+
+What is built: exploring after a failed reading step. What is left, and the order:
+
+| Phase | Work | Needs | Done when |
+|---|---|---|---|
+| 0 | Exploratory dev scenarios ("compare with the version in <folder>", "open the file it mentions"), each with a held-out split entry | E2's simulated devices | At least 8 scenarios, baseline numbers for `staged` written here |
+| 1 | `PlanningStrategyName.EXPLORE`, `strategies/explore.py`, registry entry, Settings; `plan_first` runs `ExploreFlow.explore` with the goal instead of failed steps; outcomes as in PAI-ORCH-039 10.3 | E1 (a), the shared `LookRunner` | With the setting off, prompts and events are unchanged; every outcome has a test |
+| 2 | Compare `staged` with `explore`, 3 runs, held-out totals once | 0, 1 | Section 9's table decides |
+| 5 | `AutoStrategy.pick` returns `explore` for the kinds of goals it wins | 2 | `auto` numbers written here; moving production from `staged` to `auto` is a separate, written decision |
+
+**Scripts.** With `orchestration.plan_language: script` a first script already looks and ends with `more(...)` (PAI-ORCH-044, 7). The `explore` strategy is for JSON plans only: in script mode it behaves as `staged`. Phases 0 and 2 therefore also run the script planner on the same scenarios; if it already wins, phases 1 and 5 are dropped and the reason is written here.
+
+## 12. Change History
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
@@ -310,6 +325,7 @@ With 2 runs per scenario these differences are noise. Four scenarios fail with e
 | 2026-12-30 | 1.1 | Built for failed reading steps, on by default; section 8 | Owner |
 | 2026-12-30 | 1.0 | Approved; the three decisions recorded | Owner |
 | 2026-12-30 | 0.1 | First proposal | Owner request after the Flutter request failed |
+| 2027-01-02 | 1.5 | Build design added after checking the draft against the code | Stage designs before ORCH-038 and 039 are built |
 
 ## 12. References
 
