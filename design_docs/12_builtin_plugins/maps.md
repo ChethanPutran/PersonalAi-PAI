@@ -94,4 +94,5 @@ Output shapes are validated against the real service in `tests/maps/test_maps.py
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
 | 2026-12-15 | 1.1 | `provider: auto`, readiness, provider-prefixed place ids | PAI-BIP-010 |
 | 2026-12-15 | 1.2 | Every parameter described, `reverse_geocode` description lengthened; the `{lat, lng}`-or-text place parameters and the nullable `reverse_geocode` `place` recorded as manifest exceptions | ISS-0352 |
+| 2027-01-02 | 1.4 | Shop, mall and cinema categories with the words a model writes for them; an unknown category that finds nothing is an error, not "none nearby"; place results carry no safety `note` (a script printed it as a place's details) | ISS-0567, ISS-0568 |
 | 2026-12-16 | 1.3 | Google provider moved from the legacy Places and Directions APIs to Places API (New) and the Routes API | ISS-0360 |

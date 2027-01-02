@@ -1,5 +1,5 @@
 id: chat.reply
-current: v1.10.0
+current: v1.11.0
 description: >
   Conversational reply. Now uses spotlighted boundaries around all
   user-controlled blocks so injection attempts in memory, history, or
@@ -127,3 +127,8 @@ versions:
       (ISS-0554). A log read in part was answered with "there are no errors", which were all further on: what was not
       looked at is not said to be missing, and a count of a part is not given as the count. Rendered only with such a
       line, byte-identical to v1.9.0 otherwise.
+  v1.11.0:
+    created_at: "2027-01-02"
+    notes: >
+      Raw notes: a price, rating or distance is stated only when a tool result holds it. Rendered only with raw notes,
+      byte-identical to v1.10.0 otherwise.

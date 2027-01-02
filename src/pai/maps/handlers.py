@@ -76,7 +76,6 @@ _EXTRA_OUTPUTS: dict[str, Any] = {
         "properties": {
             "provider": _S,
             "place": {**_PLACE_ANY, "properties": {**_PLACE_ANY["properties"], "map_link": _S}},
-            "note": _S,
         },
     },
     "maps.get_route_options": {
@@ -109,7 +108,6 @@ _EXTRA_OUTPUTS: dict[str, Any] = {
             "straight_line": _S,
             "bearing": _S,
             "mode": _S,
-            "note": _S,
             "rough_duration": _S,
             "route_distance_m": _N,
             "route_distance": _S,
@@ -246,7 +244,7 @@ def build_maps_capabilities(service: Any, *, timezone: str = "UTC") -> list[Buil
         ),
         cap(
             "maps.search_nearby",
-            "List places of one category (restaurant, cafe, pharmacy, fuel, atm, hotel, park...) around a point, nearest first.",
+            "List places of one category (restaurant, cafe, pharmacy, fuel, atm, hotel, park, mall, clothes, shoes, cinema...) around a point, nearest first.",
             _obj(
                 {
                     "location": _POINT,
@@ -265,7 +263,8 @@ def build_maps_capabilities(service: Any, *, timezone: str = "UTC") -> list[Buil
         ),
         cap(
             "maps.get_place_details",
-            "Details of one place by the id a place search returned (opening hours, phone, website when known).",
+            "Details of one place by the id a place search returned (opening hours, phone, website when known). Maps "
+            "have no ratings, reviews or prices: look those up with web.search and say so.",
             _obj(
                 {
                     "place_id": {

@@ -684,3 +684,4 @@ are byte for byte those of before.
 | 1.27 | 2027-01-02 | A script that looks in files for the log of a container is told to read it with `docker.logs` (ISS-0553) |
 | 1.28 | 2027-01-02 | A call made beside a `break` does not decide where its loop ends, so "find it, act on it, stop" is planned (ISS-0562) |
 | 1.29 | 2027-01-02 | A `<device>.open(path)` on a line of its own reads and writes nothing, so it is read as `<device>.app.open(url=path)`; a refused read of it is told about `app.open` (ISS-0563) |
+| 1.30 | 2027-01-02 | What a script printed is material for the reply, not the reply, when it is a bare file path or several lines out of `web.`, `research.` or `maps.` results (`script_reply._reads_as_notes`, ISS-0564): users were shown link dumps and a file path. Device listings stay as printed. Prompts `planning.script` v1.11.0 (no claim a result does not hold) and `chat.reply` v1.11.0 |

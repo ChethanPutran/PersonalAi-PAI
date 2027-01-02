@@ -58,7 +58,22 @@ _SMALL_TALK = re.compile(
     re.I,
 )
 
+# The whole message only agrees: what it agrees to is in the reply before it.
+_AGREES = re.compile(
+    r"^\W*(?:yes|yeah|yep|yup|sure|ok(?:ay)?|please do|go ahead|do it|proceed|sounds good)"
+    r"(?:[\s,]+(?:please|do it|sure|go ahead|proceed|thanks))*\W*$",
+    re.I,
+)
+_OFFER = re.compile(r"\b(?:would you like|do you want|want me to|shall i|should i|may i|can i|let me know if)\b", re.I)
+_OFFER_TAIL_CHARS = 300
+
 _MAX_RULE_CHARS = 70
+
+
+def accepts_offer(goal: str, last_reply: str) -> bool:
+    """Whether ``goal`` is a bare "yes" to a reply that ended by offering to do something."""
+    tail = (last_reply or "").rstrip()[-_OFFER_TAIL_CHARS:]
+    return bool(_AGREES.match(goal or "")) and "?" in tail and _OFFER.search(tail) is not None
 
 _CLASSIFY_PROMPT = """You route messages for a personal assistant that can control the user's devices.
 Answer with exactly one word.
@@ -104,13 +119,15 @@ class FastRouter:
         """(route, how): how is "disabled" | "rule" | "llm" | "llm_failed" for the trace."""
         return self.quick(goal) or await self.classify(goal)
 
-    def quick(self, goal: str) -> tuple[TurnRoute, str] | None:
+    def quick(self, goal: str, last_reply: str = "") -> tuple[TurnRoute, str] | None:
         """The decision that needs no model ("disabled" or "rule"), or None when :meth:`classify` must be asked. The
         orchestrator plans while ``classify`` runs instead of after it (speculative planning, PAI-ORCH-036)."""
         if not self.enabled or self._llm is None:
             return TurnRoute.ACT, "disabled"
         if self.looks_now() and asks_about_now(goal):
             return TurnRoute.ACT, "rule"
+        if accepts_offer(goal, last_reply):
+            return TurnRoute.ACT, "accepted_offer"
         by_rule = rule_route(goal)
         if by_rule is not None:
             return by_rule, "rule"
