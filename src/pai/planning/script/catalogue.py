@@ -14,6 +14,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from pai.common.extent import TOTAL, TRUNCATED
 from pai.files.models import KnownFolder
 from pai.planning.planning_inputs import PlanningInputs
 from pai.planning.script.devices import ScriptDevice, script_devices
@@ -480,7 +481,11 @@ def _from_entry(name: str, capability: str, entry: Mapping[str, Any]) -> ScriptT
             for part in order
             if part.isidentifier()
         ),
-        view=ResultView(kind=ViewKind.RECORD, largest_limit=_largest_limit(properties)),
+        view=ResultView(
+            kind=ViewKind.RECORD,
+            largest_limit=_largest_limit(properties),
+            all_at_once=output is not None and {TOTAL, TRUNCATED} <= output.fields.keys(),
+        ),
         result=output,
         hint=description[:_MAX_DESCRIPTION_CHARS].rstrip(".;:"),
         doing=description[:_MAX_DESCRIPTION_CHARS].rstrip(".;:"),

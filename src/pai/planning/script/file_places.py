@@ -20,6 +20,7 @@ from pai.documents.formats import check_creatable
 from pai.documents.tables import TableError
 from pai.planning.script.catalogue import DOCUMENT, ScriptCatalogue
 from pai.planning.script.devices import ScriptDevice
+from pai.planning.script.edits import replaced
 from pai.planning.script.language import OPEN
 from pai.planning.script.program import Program, open_mode
 from pai.planning.script.reader import Reading, UsedCall, read_script
@@ -96,7 +97,7 @@ def kept_in_documents(
             new.append((call.node.func.value, DOCUMENT))
         if path := call.text("path"):
             new.append((call.arguments["path"], json.dumps(posixpath.basename(path), ensure_ascii=False)))
-    changed = _replaced(text, new)
+    changed = replaced(text, new)
     for path in {path for call in moved if (path := call.text("path"))}:
         changed = changed.replace(path, posixpath.basename(path))  # where the script says where it is
     return changed if isinstance(parse(changed), Program) else text
@@ -122,16 +123,6 @@ def _is_for_the_user(call: UsedCall, reading: Reading) -> bool:
         ):
             return False
     return True
-
-
-def _replaced(text: str, new: Iterable[tuple[ast.expr, str]]) -> str:
-    """The script with other words in the place of these expressions. One over several lines stays as it is."""
-    lines = [line.encode() for line in text.split("\n")]
-    for node, words in sorted(new, key=lambda one: (one[0].lineno, one[0].col_offset), reverse=True):
-        if node.end_lineno == node.lineno:
-            line = lines[node.lineno - 1]  # the places are counted in bytes
-            lines[node.lineno - 1] = line[: node.col_offset] + words.encode() + line[node.end_col_offset :]
-    return "\n".join(line.decode() for line in lines)
 
 
 def can_be_document(path: str) -> bool:

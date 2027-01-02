@@ -40,6 +40,11 @@ class ResultView(BaseModel):
     largest_limit: int = Field(
         default=0, description="The largest `limit` the capability takes; who gives that wants everything"
     )
+    all_at_once: bool = Field(
+        default=False,
+        description="The user's own things, and the result says how many there are: a call without a `limit` is given the "
+        "largest one, because in Python it means all of them",
+    )
     total_at: str = Field(
         default="",
         description="The same number over everything, of plugins that have it: used instead of `path`. It is a part only "

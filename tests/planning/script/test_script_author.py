@@ -73,6 +73,16 @@ async def test_a_good_script_needs_one_call(planner: Planner) -> None:
 
 
 @pytest.mark.asyncio(loop_scope="module")
+async def test_a_list_used_as_python_means_it_is_no_mistake(planner: Planner) -> None:
+    """ISS-0549: each of these lines was refused, and both corrections were used up."""
+    model = Model("```python\nnotes = laptop.notes.list()\nfor note in notes:\n    print(note.title)\n```")
+    written = await _write(planner, model, "the titles of all my notes")
+    assert written.corrections == 0
+    assert written.text == "my_notes = notes.list()\nfor note in my_notes.notes:\n    print(note.title)"
+    assert [call.tool for call in written.program.calls] == ["notes.list"]
+
+
+@pytest.mark.asyncio(loop_scope="module")
 async def test_mistakes_go_back_with_what_to_write_instead(planner: Planner) -> None:
     model = Model(WRONG, GOOD)
     written = await _write(planner, model)

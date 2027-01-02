@@ -11,7 +11,7 @@
 | Implementation status | Steps 1 to 3 are built (section 8): big files are read as far as was promised, nothing is left out in silence, the limit for the model follows its speed, a loop that failed is written again, a file without a place goes to PAI's Documents, servers search files of any size and group lines that are alike, texts up to 256 KiB go from one step into a file, and a long text is summarized in parts. Step 4 is built for PAI's own tools and connected services: a list says whether it is everything, and so does the answer. Its part for the device plugins is open |
 | Owner | Chethan |
 | Created / Updated | 2027-01-02 / 2027-01-02 |
-| Version | 1.5 |
+| Version | 1.6 |
 | Related | [script_compiler.md](dag_planner/script_compiler.md) (PAI-ORCH-044), [large_value_spilling.md](execution_engine/large_value_spilling.md) (PAI-ORCH-009, built as step 3), [replan_on_failure.md](dag_planner/replan_on_failure.md) (PAI-ORCH-022), [token_budget_and_context_guard.md](../10_llm_and_voice/token_budget_and_context_guard.md) (PAI-LLM-009), [files_plugins.md](../02_plugin_system/files_plugins.md) (PAI-PLG-009) |
 | Implementation references | `llm/text_budget.py`, `llm/router.py` (`text_limit`), `text/handlers.py`, `planning/script/model_text.py`, `shell_names.py` (`READ_AT_MOST`, `ResultView`), `host.py` (`is_cut`), `table.py`, `file_places.py`, `tool_checks.py` (`_check_errors_of_a_log`, `_check_folders_written_to`), `documents/uploads.py` (`DocumentOrigin`), `orchestration/script_reply.py`, `tasks/manager.py` (`_handle_failure`), `plugin_registry/plugins/files_server/1.2.0`, `planning/large_values.py`, `tasks/kept_values.py`, `documents/structure.py`, `common/extent.py`, `integrations/pages.py`, `planning/script/parts.py`, `orchestration/outcome_check.py` (`part`) |
 
@@ -153,6 +153,8 @@ Part 1, for everything PAI itself offers and for connected services, was built o
 - The outcome check (PAI-ORCH-035) has one more line for the reply: `ONLY A PART: 20 of 134`. It is built from numbers only. `chat.reply` 1.9.0 has the rule for it: the answer to "how many" is the number that exist, and a list or report says how much of it is there. Without such a line the prompt is the same as before. An answer written before the step ran is not used.
 - A script sees it for every tool (`host.is_cut`), not only for those with a row in `shell_names.py`. What it printed is not the reply when it got a part without having asked for one (`script/parts.py`). `limit=5` is asking for a part. The largest `limit` a tool takes is not: who writes that wants everything.
 
+**Without a limit means all.** `notes.list()` in a script is every note, as it is in Python, and not the first 20 a tool gives by itself. When a tool counts (`total`) and says the most it gives in one call, PAI asks for that many (`ResultView.all_at_once`). These are the lists of the user's own things: `notes.list`, `notes.search`, `document.list`, `task.list`, each up to 200. Searches outside keep their own number. "Write the titles of all my notes to a file" could not be planned (ISS-0549), then wrote 20 of 134, and now writes 134.
+
 **A test keeps it so.** A tool that returns a list or text and does not declare `truncated` fails `test_builtin_extent.py` or, for device plugins, `test_registry_extent.py`. Each has a file with two lists: what always returns everything, with the reason (not allowed for a tool with a `limit`), and known gaps, which may only get shorter.
 
 **Measured** with the local model and 134 notes: "How many notes do I have?" gives "You have 134 notes" (before: 20), "Show me my 5 newest notes" gives five, and "Find my notes about bread" says "20 of your 134 notes".
@@ -215,6 +217,8 @@ Measured on the local model with 238,000 characters and eight facts spread over 
 
 `.venv/bin/python -m pytest plugin_registry/tests/plugins/files_server -q -n 4` (search in blocks, compared with a plain search of the whole text)
 
+`.venv/bin/python -m pytest tests/planning/script/test_script_natural.py tests/planning/script/test_script_parts.py -q`
+
 `test_script_large_files.py` runs scripts with the real Files plugin over files of the sizes of section 2, and of 1 GB. The first test is the script that failed.
 
 ## 10. Known Limitations
@@ -238,6 +242,7 @@ Measured on the local model with 238,000 characters and eight facts spread over 
 
 | Version | Date | Change |
 |---|---|---|
+| 1.6 | 2027-01-02 | A list without a limit in a script is all of it (8.1) |
 | 1.5 | 2027-01-02 | Step 4, part 1 built: PAI's own tools and connected services say whether a list is everything, and the answer passes it on |
 | 1.4 | 2027-01-02 | Step 3 built: texts up to 256 KiB between steps, no half files, summaries in up to 8 parts |
 | 1.3 | 2027-01-02 | Step 2 built for servers: files of any size are searched, lines that are alike are grouped and counted on the device, `wc`; a report is not started again in every round |

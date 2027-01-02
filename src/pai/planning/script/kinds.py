@@ -10,6 +10,8 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any
 
+from pai.common.extent import TRUNCATED
+
 
 class KindType(StrEnum):
     """The types the checks tell apart."""
@@ -34,6 +36,9 @@ _FROM_JSON = {
 }
 #: Fields every tool result has. A call that failed is an exception in a script, so they say nothing.
 NOISE_FIELDS = frozenset({"ok", "error", "message", "hint"})
+#: Known to the checks and not told to the model: PAI itself looks whether a list was cut. On every line of the tool list it
+#: was noise enough that a model overlooked the right tool (ISS-0552).
+_UNTOLD_FIELDS = frozenset({TRUNCATED})
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,7 +119,8 @@ def describe(kind: Kind | None, *, depth: int = 0) -> str:
     if kind.type is KindType.RECORD:
         if not kind.fields or depth >= _MAX_DEPTH:
             return "object"
-        return "{" + ", ".join(_field(name, part, depth + 1) for name, part in kind.fields.items()) + "}"
+        told = ((name, part) for name, part in kind.fields.items() if name not in _UNTOLD_FIELDS)
+        return "{" + ", ".join(_field(name, part, depth + 1) for name, part in told) + "}"
     return kind.type.value
 
 

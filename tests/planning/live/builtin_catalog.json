@@ -11,6 +11,10 @@
        "type": "object"
       },
       "type": "array"
+     },
+     "truncated": {
+      "description": "true when there is, or may be, more than was returned",
+      "type": "boolean"
      }
     },
     "type": "object"
@@ -618,6 +622,10 @@
        "type": "object"
       },
       "type": "array"
+     },
+     "truncated": {
+      "description": "true when there is, or may be, more than was returned",
+      "type": "boolean"
      }
     },
     "type": "object"
@@ -738,6 +746,10 @@
      },
      "tables": {
       "type": "array"
+     },
+     "truncated": {
+      "description": "true when there is, or may be, more than was returned",
+      "type": "boolean"
      }
     },
     "type": "object"
@@ -940,6 +952,14 @@
      },
      "message": {
       "type": "string"
+     },
+     "total": {
+      "description": "how many there are in all, also when fewer were returned",
+      "type": "integer"
+     },
+     "truncated": {
+      "description": "true when there is, or may be, more than was returned",
+      "type": "boolean"
      }
     },
     "type": "object"
@@ -1002,9 +1022,11 @@
       "type": "array"
      },
      "total": {
+      "description": "how many there are in all, also when fewer were returned",
       "type": "integer"
      },
      "truncated": {
+      "description": "true when there is, or may be, more than was returned",
       "type": "boolean"
      }
     },
@@ -1102,6 +1124,10 @@
      },
      "preview_only": {
       "type": "boolean"
+     },
+     "truncated": {
+      "description": "true when there is, or may be, more than was returned",
+      "type": "boolean"
      }
     },
     "type": "object"
@@ -1132,6 +1158,10 @@
     "properties": {
      "file": {
       "type": "string"
+     },
+     "truncated": {
+      "description": "true when there is, or may be, more than was returned",
+      "type": "boolean"
      }
     },
     "type": "object"
@@ -1237,6 +1267,10 @@
     "properties": {
      "file": {
       "type": "string"
+     },
+     "truncated": {
+      "description": "true when there is, or may be, more than was returned",
+      "type": "boolean"
      }
     },
     "type": "object"
@@ -1307,6 +1341,10 @@
        "type": "object"
       },
       "type": "array"
+     },
+     "truncated": {
+      "description": "true when there is, or may be, more than was returned",
+      "type": "boolean"
      }
     },
     "type": "object"
@@ -1346,6 +1384,13 @@
     "properties": {
      "file": {
       "type": "string"
+     },
+     "text": {
+      "type": "string"
+     },
+     "truncated": {
+      "description": "true when there is, or may be, more than was returned",
+      "type": "boolean"
      }
     },
     "type": "object"
@@ -1374,7 +1419,7 @@
    },
    "requires_user_enable": true,
    "task_type": "one_shot",
-   "timeout_seconds": 90
+   "timeout_seconds": 300
   },
   "document.unindex": {
    "description": "Remove one of the user's documents (id or name) from the search index so document.ask no longer finds it; the file itself is kept. Returns its id, name and new status.",
@@ -1769,6 +1814,10 @@
        "type": "object"
       },
       "type": "array"
+     },
+     "truncated": {
+      "description": "true when there is, or may be, more than was returned",
+      "type": "boolean"
      }
     },
     "type": "object"
@@ -2242,6 +2291,10 @@
        "type": "object"
       },
       "type": "array"
+     },
+     "truncated": {
+      "description": "true when there is, or may be, more than was returned",
+      "type": "boolean"
      }
     },
     "type": "object"
@@ -2330,6 +2383,10 @@
        "type": "object"
       },
       "type": "array"
+     },
+     "truncated": {
+      "description": "true when there is, or may be, more than was returned",
+      "type": "boolean"
      }
     },
     "type": "object"
@@ -2409,6 +2466,10 @@
        "type": "object"
       },
       "type": "array"
+     },
+     "truncated": {
+      "description": "true when there is, or may be, more than was returned",
+      "type": "boolean"
      }
     },
     "type": "object"
@@ -2709,6 +2770,14 @@
        "type": "object"
       },
       "type": "array"
+     },
+     "total": {
+      "description": "how many there are in all, also when fewer were returned",
+      "type": "integer"
+     },
+     "truncated": {
+      "description": "true when there is, or may be, more than was returned",
+      "type": "boolean"
      }
     },
     "type": "object"
@@ -2716,8 +2785,8 @@
    "parameters": {
     "properties": {
      "limit": {
-      "description": "Most notes to return (1 to 50, default 20).",
-      "maximum": 50,
+      "description": "Most notes to return (1 to 200, default 20); `total` says how many there are.",
+      "maximum": 200,
       "minimum": 1,
       "type": "integer"
      },
@@ -2837,6 +2906,14 @@
        "type": "object"
       },
       "type": "array"
+     },
+     "total": {
+      "description": "how many there are in all, also when fewer were returned",
+      "type": "integer"
+     },
+     "truncated": {
+      "description": "true when there is, or may be, more than was returned",
+      "type": "boolean"
      }
     },
     "type": "object"
@@ -2844,8 +2921,8 @@
    "parameters": {
     "properties": {
      "limit": {
-      "description": "Most results to return, best score first (1 to 50, default 10).",
-      "maximum": 50,
+      "description": "Most results to return, best score first (1 to 200, default 10).",
+      "maximum": 200,
       "minimum": 1,
       "type": "integer"
      },
@@ -3161,6 +3238,10 @@
      },
      "source": {
       "type": "string"
+     },
+     "truncated": {
+      "description": "true when there is, or may be, more than was returned",
+      "type": "boolean"
      }
     },
     "type": "object"
@@ -3221,6 +3302,10 @@
      },
      "source": {
       "type": "string"
+     },
+     "truncated": {
+      "description": "true when there is, or may be, more than was returned",
+      "type": "boolean"
      }
     },
     "type": "object"
@@ -3481,6 +3566,14 @@
        "type": "object"
       },
       "type": "array"
+     },
+     "total": {
+      "description": "how many there are in all, also when fewer were returned",
+      "type": "integer"
+     },
+     "truncated": {
+      "description": "true when there is, or may be, more than was returned",
+      "type": "boolean"
      }
     },
     "type": "object"
@@ -3489,7 +3582,9 @@
     "properties": {
      "limit": {
       "default": 50,
-      "description": "Most tasks to return, newest first (default 50).",
+      "description": "Most tasks to return, newest first (1 to 200, default 50).",
+      "maximum": 200,
+      "minimum": 1,
       "type": "integer"
      },
      "status": {
@@ -3661,6 +3756,10 @@
       "description": "only when not everything was read: how much was",
       "type": "string"
      },
+     "parts": {
+      "description": "only for a long text: in how many parts it was read",
+      "type": "integer"
+     },
      "read_chars": {
       "description": "how many characters the model read",
       "type": "integer"
@@ -3698,7 +3797,7 @@
    },
    "requires_user_enable": false,
    "task_type": "one_shot",
-   "timeout_seconds": 90
+   "timeout_seconds": 300
   },
   "time.convert": {
    "description": "Convert a clock time today from one time zone to another, e.g. 15:00 from Europe/London to Asia/Tokyo.",
@@ -4049,6 +4148,14 @@
        "type": "string"
       },
       "type": "array"
+     },
+     "total": {
+      "description": "how many there are in all, also when fewer were returned",
+      "type": "integer"
+     },
+     "truncated": {
+      "description": "true when there is, or may be, more than was returned",
+      "type": "boolean"
      }
     },
     "type": "object"
@@ -4482,6 +4589,10 @@
      "to_name": {
       "type": "string"
      },
+     "total": {
+      "description": "how many there are in all, also when fewer were returned",
+      "type": "integer"
+     },
      "transfers": {
       "items": {
        "additionalProperties": true,
@@ -4529,6 +4640,10 @@
        "type": "object"
       },
       "type": "array"
+     },
+     "truncated": {
+      "description": "true when there is, or may be, more than was returned",
+      "type": "boolean"
      }
     },
     "type": "object"
@@ -4820,6 +4935,14 @@
      "summary": {
       "type": "string"
      },
+     "total": {
+      "description": "how many there are in all, also when fewer were returned",
+      "type": "integer"
+     },
+     "truncated": {
+      "description": "true when there is, or may be, more than was returned",
+      "type": "boolean"
+     },
      "watches": {
       "items": {
        "additionalProperties": true,
@@ -5067,6 +5190,10 @@
        "type": "object"
       },
       "type": "array"
+     },
+     "truncated": {
+      "description": "true when there is, or may be, more than was returned",
+      "type": "boolean"
      }
     },
     "type": "object"
@@ -5120,6 +5247,10 @@
        "type": "object"
       },
       "type": "array"
+     },
+     "truncated": {
+      "description": "true when there is, or may be, more than was returned",
+      "type": "boolean"
      }
     },
     "type": "object"
@@ -5173,6 +5304,10 @@
        "type": "object"
       },
       "type": "array"
+     },
+     "truncated": {
+      "description": "true when there is, or may be, more than was returned",
+      "type": "boolean"
      }
     },
     "type": "object"
@@ -5226,6 +5361,10 @@
        "type": "object"
       },
       "type": "array"
+     },
+     "truncated": {
+      "description": "true when there is, or may be, more than was returned",
+      "type": "boolean"
      }
     },
     "type": "object"
@@ -5279,6 +5418,10 @@
        "type": "object"
       },
       "type": "array"
+     },
+     "truncated": {
+      "description": "true when there is, or may be, more than was returned",
+      "type": "boolean"
      }
     },
     "type": "object"
@@ -5536,6 +5679,10 @@
    "requires_confirmation": false
   },
   "schedule.list": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "situation.get": {
    "plugin_id": "builtin",
    "requires_confirmation": false
   },

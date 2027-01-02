@@ -39,6 +39,7 @@ from pai.planning.script.history import ScriptSoFar
 from pai.planning.script.judgement import answer_in_question, invented_criterion
 from pai.planning.script.language import MORE, OPEN
 from pai.planning.script.models import ScriptIssue, ScriptLimits
+from pai.planning.script.natural import with_lists_taken_out, with_own_names
 from pai.planning.script.program import Program
 from pai.planning.script.this_device import DeviceUnclear, ThisDevice
 from pai.planning.script.tool_checks import GoalWords, check_tools
@@ -209,7 +210,7 @@ class ScriptAuthor:
                 talk += [_said("assistant", answer), _said("user", note)]
                 continue
             meant = this_device.settle(up_to_more(script_in(answer)), catalogue)
-            text = meant.text
+            text = with_own_names(meant.text, catalogue) if meant.issue is None else meant.text
             used = used_in(text, named) if meant.issue is None else []
             whole = with_given(text, used)
             labels = [one.label for one in used]
@@ -217,6 +218,9 @@ class ScriptAuthor:
             program = [meant.issue] if meant.issue is not None else parse(whole)
             if isinstance(program, Program):
                 whole = kept_in_documents(whole, program, catalogue, words.goal, parse)
+                program = parse(whole)
+            if isinstance(program, Program):
+                whole = with_lists_taken_out(whole, program, catalogue, parse)
                 program = parse(whole)
             issues = program if isinstance(program, list) else check_tools(program, catalogue, words)
             if used:
