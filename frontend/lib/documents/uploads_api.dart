@@ -18,6 +18,7 @@ class UploadedDoc {
     this.chunks = 0,
     this.chunksTotal = 0,
     this.percent,
+    this.madeByPai = false,
   });
 
   final String id;
@@ -30,6 +31,9 @@ class UploadedDoc {
   final int chunks;
   final int chunksTotal;
   final double? percent;
+
+  /// PAI made it for the user (a report, a picture); they did not upload it.
+  final bool madeByPai;
 
   bool get active => status == 'queued' || status == 'indexing';
   bool get hasIndex => status == 'indexed' || status == 'stopped';
@@ -44,6 +48,7 @@ class UploadedDoc {
     chunks: (j['chunks'] as num?)?.toInt() ?? 0,
     chunksTotal: (j['chunks_total'] as num?)?.toInt() ?? 0,
     percent: (j['percent'] as num?)?.toDouble(),
+    madeByPai: j['made_by_pai'] == true,
   );
 }
 

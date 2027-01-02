@@ -458,6 +458,8 @@ READ_FILE = "files.read"
 WRITE_FILE = "files.write"
 #: ``temp.open(..., "w")`` and ``temp.send``: a file PAI itself holds.
 CREATE_FILE = "artifact.create"
+#: ``document.open(..., "w")``: a file for the user, in PAI's Documents (``file_places.py``).
+KEEP_FILE = "document.create"
 SEND_FILE = "transfer.send"
 
 #: Capabilities a script does not see, because plain Python or another name does it. An id or ``family.``

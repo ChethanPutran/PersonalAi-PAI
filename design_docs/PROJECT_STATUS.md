@@ -157,6 +157,7 @@ Also many CLAUDE.md statements are stale (see ISS rows typed `mismatch`/`doc`).
 ## Change history
 | Date | Change |
 |---|---|
+| 2027-01-02 | A file that a request asks for without naming a folder or a device goes to PAI's Documents, and the answer says so (PAI-ORCH-047, step 1, part 2). Documents shows which files PAI made |
 | 2027-01-02 | Files that are too big to read no longer stop a request (PAI-ORCH-047, step 1, part 1): `cat` reads the beginning, the errors of a log are searched, how much a model reads follows its speed (`llm_context.text_seconds`, 15 s), and a summary says when it did not read everything. Mended: ISS-0542 to ISS-0544 |
 | 2027-01-02 | Two more defaults, decided by the owner: `orchestration.replan_on_failure` is on (one more try after a step failed because of its own call, never after a no) and `orchestration.script_schedules` is on (a schedule may run a whole script, approved once). On the local model 95% of the development goals are reached with the settings as they ship, 79% before (PAI-ORCH-046, 4.8) |
 | 2027-01-02 | Admin Traces has a Script tab (PAI-OBS-014): the lines of a script that run now are lit, several at once when steps run side by side; pointing at a call shows the values it got and what it gave back; a finished run can be played again. An open trace is refreshed while events keep coming |

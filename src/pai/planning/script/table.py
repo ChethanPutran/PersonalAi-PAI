@@ -6,6 +6,7 @@ offline gives its name to another one, and a tool can be switched off. So the pl
 
 from __future__ import annotations
 
+import posixpath
 from collections.abc import Mapping
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
@@ -15,11 +16,19 @@ from pai.planning.plan_links import OUTPUT_PATH_PARAMETERS, WRITTEN_PATH_PARAMET
 from pai.planning.script.catalogue import NamedTool, ScriptCatalogue
 from pai.planning.script.devices import ScriptDevice
 from pai.planning.script.program import NameKind, Program
-from pai.planning.script.shell_names import CREATE_FILE, FILE_TEXT, READ_AT_MOST, READ_FILE, WRITE_FILE, ResultView
+from pai.planning.script.shell_names import (
+    CREATE_FILE,
+    FILE_TEXT,
+    KEEP_FILE,
+    READ_AT_MOST,
+    READ_FILE,
+    WRITE_FILE,
+    ResultView,
+)
 from pai.planning.script.sites import CONTENT
 
 _MAKES_PATH = {**WRITTEN_PATH_PARAMETERS, "files.mkdir": frozenset({"path"})}
-_FILES = frozenset({READ_FILE, WRITE_FILE, CREATE_FILE})
+_FILES = frozenset({READ_FILE, WRITE_FILE, CREATE_FILE, KEEP_FILE})
 #: How much of a file is read: one of these, never two.
 PARTS_OF_FILE = frozenset({"head", "tail"})
 
@@ -129,6 +138,9 @@ def _file_parameters(capability: str, given: Mapping[str, JsonValue]) -> dict[st
     if capability == READ_FILE:
         return _bounded(path)
     content = {"content": given[CONTENT]} if CONTENT in given else {}
+    if capability == KEEP_FILE:  # Documents has no folders, and a second report does not replace the first
+        name = {"name": posixpath.basename(str(given["path"]))} if path else {}
+        return {**name, **content, "if_exists": "number", **({"append": True} if given.get("mode") == "a" else {})}
     return {**path, **content, **({"append": True} if given.get("mode") == "a" else {})}
 
 

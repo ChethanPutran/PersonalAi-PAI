@@ -308,11 +308,17 @@ extension _QuietDocuments on _DocumentsScreenState {
               _DocBadge(doc.filename),
               const SizedBox(width: 12),
               Expanded(
-                child: Text(
-                  doc.filename,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: p.strong),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      doc.filename,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: p.strong),
+                    ),
+                    if (doc.madeByPai) Text('Made by PAI', style: TextStyle(fontSize: 12, color: p.muted)),
+                  ],
                 ),
               ),
               SizedBox(
@@ -629,7 +635,11 @@ extension _QuietDocuments on _DocumentsScreenState {
                         leading: _DocBadge(doc.filename, glyph: true),
                         title: doc.filename,
                         strong: true,
-                        subtitle: '${formatBytes(doc.size)} · ${_quietState(context, doc).$1.toLowerCase()}',
+                        subtitle: [
+                          formatBytes(doc.size),
+                          if (doc.madeByPai) 'made by PAI',
+                          _quietState(context, doc).$1.toLowerCase(),
+                        ].join(' · '),
                         trailing: doc.status == 'uploaded'
                             ? Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),

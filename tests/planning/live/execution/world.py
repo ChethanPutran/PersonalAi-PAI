@@ -182,6 +182,7 @@ class Home(World):
     guard: Any = None
     containers: dict[str, Container] = field(default_factory=_containers)
     stored: dict[str, dict[str, Any]] = field(default_factory=_notes)  # the notes
+    documents: dict[str, str] = field(default_factory=dict)  # what PAI keeps in Documents, by name
     done: list[str] = field(default_factory=list)  # changes of anything that is not a file, in order
     broken: list[Exception] = field(default_factory=list)  # mistakes in this code, never a result
     not_simulated: list[str] = field(default_factory=list)  # tools a plan used that this home does not have
@@ -242,7 +243,7 @@ class Home(World):
         """The real Files plugin, PAI's own code for values, or what is made up below."""
         if capability.startswith("files."):
             return functools.partial(self._file_tool, capability)
-        if capability.startswith("document."):
+        if capability.startswith("document.") and capability != "document.create":
             raise ToolFailed("Document not found: nothing was uploaded to PAI.")
         if capability == "text.summarize" and self.llm is not None:
             return _ignoring_unknown(self._summarize)
@@ -484,6 +485,16 @@ class Home(World):
             for one in self.stored.values()
             if not sought or any(word in f"{one['title']} {one['body']}".lower() for word in sought)
         ][:limit]
+
+    def document_create(
+        self, _device: None, name: str, content: str = "", rows: list[Any] | None = None, if_exists: str = "refuse"
+    ) -> dict[str, Any]:
+        """A file kept in PAI's Documents."""
+        if name in self.documents and if_exists == "refuse":
+            raise ToolFailed(f"A document called '{name}' already exists.")
+        self.documents[name] = content or json.dumps(rows or [])
+        self.done.append(f"document:+{name}")
+        return {"id": f"d{len(self.documents)}", "name": name, "size": len(self.documents[name])}
 
     def notes_list(self, _device: None, query: str = "", tag: str = "", limit: int = 20) -> dict[str, Any]:
         return {"notes": [one for one in self._notes_with(query, limit) if not tag or tag in one["tags"]]}

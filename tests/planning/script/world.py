@@ -180,6 +180,10 @@ class World:
         self.notes.append((title, body))
         return {"id": "n1", "title": title, "body": body}
 
+    def document_create(self, _device: None, name: str, content: str = "", if_exists: str = "refuse") -> dict[str, Any]:
+        self.notes.append((name, content))
+        return {"id": "d1", "name": name}
+
     def text_summarize(
         self, _device: None, text: str, instruction: str = "", is_part: bool = False
     ) -> dict[str, Any]:

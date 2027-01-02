@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from loguru import logger
+from pydantic import BaseModel, ConfigDict, Field
 
 from pai.documents.formats import BLOCKED_EXTENSIONS
 from pai.documents.index import MAX_CHUNKS_PER_FILE, MAX_CHUNKS_PER_USER, SERVER_DEVICE_ID, Chunk, DocumentIndex
@@ -40,6 +41,7 @@ MAX_FILES_PER_USER = 200
 # The app sets both from ``uploads:`` in config.yaml; these are the defaults for a service built without config.
 MAX_BYTES_PER_USER = 1024 * 1024 * 1024
 MAX_CONCURRENT_UPLOADS_PER_USER = 2
+ORIGIN = "origin"  # field of a record: a ``DocumentOrigin``
 _MAGIC_BYTES = 4  # the longest file signature checked before a file is kept (``%PDF``)
 MAX_PARALLEL_JOBS = 2
 BATCH = 32  # chunks embedded per step (a Stop/Cancel lands between steps)
@@ -67,6 +69,19 @@ INDEXABLE = TEXT_EXTENSIONS | {"docx", "pdf", "xlsx"}
 ACTIVE = {"queued", "indexing"}
 _DIGEST_DIR = re.compile(r"[0-9a-f]{24}")  # how a user's folder is named (see UploadStore._user_dir)
 _ID = re.compile(r"^doc_[0-9a-f]{16}$")
+
+
+class DocumentOrigin(BaseModel):
+    """That PAI made a document, and in which chat. A file the user uploaded has none."""
+
+    model_config = ConfigDict(frozen=True)
+
+    session_id: str | None = Field(default=None, description="The chat; gone when the chat was deleted")
+
+
+def origin_of(task: Any) -> DocumentOrigin:
+    """What is noted on a document that ``task`` makes."""
+    return DocumentOrigin(session_id=getattr(task, "session_id", None))
 
 
 class UploadError(Exception):
@@ -312,6 +327,8 @@ class DocumentUploads:
             "uploaded_at": rec["uploaded_at"],
             "indexed_at": rec.get("indexed_at"),
             "indexed": rec["status"] == "indexed",
+            "made_by_pai": rec.get(ORIGIN) is not None,
+            "session_id": (rec.get(ORIGIN) or {}).get("session_id"),
         }
 
     # ---- API
@@ -355,7 +372,9 @@ class DocumentUploads:
         if ext == "xlsx" and not head.startswith(b"PK"):
             raise UploadError("this does not look like an Excel (.xlsx) file", 415)
 
-    async def upload(self, user_id: str, filename: str, data: bytes) -> dict[str, Any]:
+    async def upload(
+        self, user_id: str, filename: str, data: bytes, *, origin: DocumentOrigin | None = None
+    ) -> dict[str, Any]:
         """Keep ``data`` (already in memory: a generated or converted file) as one of the user's uploads."""
         if len(data) > self._max:  # refused before anything is written, like a too-large Content-Length
             raise self._too_large()
@@ -363,10 +382,16 @@ class DocumentUploads:
         async def one_piece() -> AsyncIterator[bytes]:
             yield data
 
-        return await self.upload_stream(user_id, filename, one_piece(), declared_size=len(data))
+        return await self.upload_stream(user_id, filename, one_piece(), declared_size=len(data), origin=origin)
 
     async def upload_stream(
-        self, user_id: str, filename: str, chunks: AsyncIterable[bytes], *, declared_size: int | None = None
+        self,
+        user_id: str,
+        filename: str,
+        chunks: AsyncIterable[bytes],
+        *,
+        declared_size: int | None = None,
+        origin: DocumentOrigin | None = None,
     ) -> dict[str, Any]:
         """Write an upload to disk piece by piece, never holding the whole file in memory (ISS-0444).
 
@@ -435,6 +460,7 @@ class DocumentUploads:
                 "uploaded_at": now,
                 "indexed_at": None,
                 "updated_at": now,
+                **({ORIGIN: origin.model_dump()} if origin is not None else {}),
             }
             part.replace(self._blob(rec))
             self._recs[rec["id"]] = rec
@@ -448,6 +474,27 @@ class DocumentUploads:
             self._writing[user_id] -= 1
             if self._writing[user_id] <= 0:
                 self._writing.pop(user_id, None)
+
+    def forget_session(self, user_id: str, session_id: str) -> int:
+        """The chat was deleted: its documents are the user's and stay, without the chat they came from."""
+        self._load()
+        found = [
+            rec
+            for rec in self._recs.values()
+            if rec["user_id"] == user_id and (rec.get(ORIGIN) or {}).get("session_id") == session_id
+        ]
+        for rec in found:
+            rec[ORIGIN] = DocumentOrigin().model_dump()
+            self._save(rec)
+        return len(found)
+
+    def free_name(self, user_id: str, filename: str) -> str:
+        """``filename``, or the first of ``report (2).txt``, ``report (3).txt`` ... that is not taken."""
+        name, number = clean_filename(filename), 2
+        plain = Path(name)
+        while self.exists(user_id, name):
+            name, number = f"{plain.stem} ({number}){plain.suffix}", number + 1
+        return name
 
     def exists(self, user_id: str, filename: str) -> bool:
         self._load()

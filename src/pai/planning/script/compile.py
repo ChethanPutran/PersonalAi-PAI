@@ -30,14 +30,14 @@ from pai.planning.script.check import parse_script
 from pai.planning.script.errors import ScriptErrorCode
 from pai.planning.script.host import RunHost
 from pai.planning.script.interpreter import arguments_of, printed
-from pai.planning.script.language import SCHEDULE_PARAMETERS
+from pai.planning.script.language import OPEN, SCHEDULE_PARAMETERS
 from pai.planning.script.loops import Loops, rounds_of
 from pai.planning.script.models import Printed, ScriptClock, ScriptFailure
 from pai.planning.script.program import Program
 from pai.planning.script.reader import UsedCall, read_script
 from pai.planning.script.record import ScriptRecord
 from pai.planning.script.scheduled import DIGEST_KEY, SCHEDULED_SCRIPT_KEY, SCRIPT_RUN, ScheduledScript
-from pai.planning.script.shell_names import CREATE_FILE, READ_FILE, SEND_FILE, WRITE_FILE
+from pai.planning.script.shell_names import CREATE_FILE, KEEP_FILE, READ_FILE, SEND_FILE, WRITE_FILE
 from pai.planning.script.sites import CONTENT, Around, SiteUse, site_uses
 from pai.planning.script.table import PARTS_OF_FILE, label, makes_path, table_of, takes_file
 from pai.planning.script.unattended import NOTIFICATION, NotUnattended, check_unattended
@@ -53,6 +53,7 @@ _DELETE = "files.delete"
 _CONTAINER_STATS = "docker.stats"
 _MAX_TEXT = 200
 _MAX_IN_TITLE = 60
+_HELD_BY_PAI = frozenset({CREATE_FILE, KEEP_FILE})
 _TITLES = {READ_FILE: "Reading {path}", WRITE_FILE: "Writing {path}", CREATE_FILE: "Writing {path}"}
 #: ``@at`` and ``@every`` as a tool: the step makes the schedule and does not run what is scheduled.
 _SCHEDULE = NamedTool(
@@ -286,7 +287,7 @@ class _Compiler:
         if call.name.startswith(f"{TEMP}.") and call.capability == SEND_FILE:
             made_by = self._made_by_pai(step)
             parameters.pop("path", None)
-        elif call.capability == CREATE_FILE and "append" in parameters:
+        elif call.capability in _HELD_BY_PAI and "append" in parameters:
             raise ScriptNotSupported("a file PAI holds cannot be added to", line)
         for name in later:
             if why := refused_in_script(call.capability, name):
@@ -439,8 +440,8 @@ class _Compiler:
     @staticmethod
     def _names(step: _Step) -> dict[str, str]:
         """Each parameter of the tool -> its name in the capability. ``mode`` of a file is no parameter."""
-        if step.call.capability in (READ_FILE, WRITE_FILE, CREATE_FILE):
-            path = "name" if step.call.capability == CREATE_FILE else "path"
+        if step.call.capability == READ_FILE or step.call.found.tool.name == OPEN:
+            path = "name" if step.call.capability in _HELD_BY_PAI else "path"
             return {"path": path, CONTENT: CONTENT, "head": "head", "tail": "tail"}
         return {part.name: part.target for part in step.call.found.tool.parameters}
 

@@ -9,8 +9,8 @@
 | Module | [12 Built-in plugins](README.md) |
 | Status | Approved (as built) |
 | Implementation status | Implemented. Verified: `tests/documents/test_uploads.py` (8) and `test_chat_attachments.py` (10) passed 2026-12-11 |
-| Created / Updated | 2026-12-11 / 2026-12-23 |
-| Version | 1.4 |
+| Created / Updated | 2026-12-11 / 2027-01-02 |
+| Version | 1.5 |
 | Related | [documents_and_formats](documents_and_formats.md), [document_ocr_and_ask](document_ocr_and_ask.md), [memory module (not yet written)](../05_memory_and_context/README.md) |
 | Implementation references | `src/pai/documents/uploads.py` (`DocumentUploads`), `index.py` (`DocumentIndex`, `policy_from_effective`), `service.py` (`DocumentService`), `attachments.py`, `src/pai/api/routes/documents.py` |
 
@@ -54,6 +54,11 @@ elsewhere (`remote_access_denial`).
 file, 30 000 total), handed ONLY to the reply step as an `ATTACHED FILES` data block after `PromptGuard` escapes boundary tokens, never to
 the planner; the stored message keeps `{id, name, truncated}`, never the text. Unknown/foreign ids fail with 404 before anything is stored.
 
+**Made by PAI** (PAI-ORCH-047, section 6): a document PAI makes (`document.create`, `document.generate_*`, recognized text that is saved) is kept with a
+`DocumentOrigin` (the chat it came from). The list returns `made_by_pai` and `session_id`, and the app shows "Made by PAI". `document.create` with
+`if_exists: number` takes the first free name ("report (2).txt") where it otherwise refuses. Deleting the chat keeps the file and forgets the
+chat (`DocumentUploads.forget_session`, step `files` of `chat_deletion/steps.py`).
+
 **Download**: `GET /documents/uploads/{id}/download` returns the owner's file as `attachment` with `nosniff` and `no-store`.
 
 ## 4. Status with evidence
@@ -88,6 +93,7 @@ is listed in [prompt_registry_and_versions](../00_project_foundation/prompt_regi
 | 2026-12-23 | 1.2 | A request with attached files never uses the planner's pre-written `chat.reply` answer (`TaskOrchestrator._reply`): the reply is composed, so the ATTACHED FILES block is read | ISS-0418: "Summarize the document" with a file attached got the planner's "none of my capabilities can read a document" sent as is (`orchestrator.chat_direct`, no model call), because the planner does not see attachments; the file was then discarded by the app. Test: `tests/orchestration/test_outcome_check.py::test_with_attached_files_the_planners_answer_is_not_used_and_the_reply_is_composed` (fails on the old code) |
 | 2026-12-23 | 1.3 | The planner is told which files are attached: `planning/attachment_names.attachment_names_block` renders `- name (id doc_...)` per file (names cleaned of control characters, cut to 120 characters, `<<<`/`>>>` broken; an id that is not `doc_<hex>` is left out), shown by `goal_decomposition` v1.3.22 in an ATTACHED FILES data block with three rules (the goal's "this file" means them; read/summarize = a composed `chat.reply`; a tool step takes the id). The chat route adds the id to the request context. Without attachments the prompt is byte-identical to v1.3.21 | ISS-0421: with a file attached the planner still asked "Which document would you like me to summarize?" or listed uploads, since it did not know a file was attached. Tests: `tests/prompts/test_goal_decomposition_attachments.py` |
 | 2026-12-23 | 1.4 | ISS-0444: uploads are streamed to a `.part` file and renamed into place (no whole-file buffer), with a per-user space quota (`uploads.max_bytes_per_user`) and concurrent-upload limit (`uploads.max_concurrent_per_user`); every request body is capped app-wide (`api.max_request_body_bytes`), file routes keep their own caps; edits respect the quota | Each upload was held whole in memory (25 MB) and only the file count was capped (200 x 25 MB per user); JSON bodies and transfer chunks sent without a Content-Length had no size limit at all. Tests: `tests/documents/test_upload_streaming_quota.py` |
+| 2027-01-02 | 1.5 | Documents that PAI made are marked, with the chat they came from; `if_exists: number` | PAI-ORCH-047: files without a place go to Documents |
 
 ## 8. Deep audit 2026-12-11
 

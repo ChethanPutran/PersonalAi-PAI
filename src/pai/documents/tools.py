@@ -19,10 +19,17 @@ from pai.documents import formats as F
 from pai.documents import structure as S
 from pai.documents import tables as T
 from pai.documents.tables import TableError
-from pai.documents.uploads import UploadError, clean_filename, extension_of
+from pai.documents.uploads import UploadError, clean_filename, extension_of, origin_of
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 
 PLAIN = (TableError, UploadError)
+#: ``if_exists``: give the new document the first free name.
+NUMBER_IT = "number"
+#: Said with every document PAI makes, so that the user hears where it is.
+KEPT_IN_DOCUMENTS = (
+    "Kept in the user's Documents in PAI (the Documents screen), where they can open or download it; "
+    "PAI can also put it on one of their devices."
+)
 
 
 def build_tools(service: Any, *, llm: Any = None, guard: Any = None, timezone: str = "UTC") -> list[BuiltinCapability]:
@@ -71,7 +78,7 @@ def build_tools(service: Any, *, llm: Any = None, guard: Any = None, timezone: s
             "truncated": len(docs) > limit,
         }
 
-    async def _create(params: dict[str, Any], *, user_id: str, **_: Any) -> dict[str, Any]:
+    async def _create(params: dict[str, Any], *, user_id: str, task: Any = None, **_: Any) -> dict[str, Any]:
         name = clean_filename(str(params.get("name") or "").strip() or "document")
         if "." not in name.strip("."):
             name += ".xlsx" if params.get("columns") and not params.get("content") else ".docx"
@@ -81,6 +88,8 @@ def build_tools(service: Any, *, llm: Any = None, guard: Any = None, timezone: s
         except TableError as exc:
             raise ValueError(str(exc)) from None
         uploads = _uploads()
+        if params.get("if_exists") == NUMBER_IT:
+            name = uploads.free_name(user_id, name)
         if uploads.exists(user_id, name):
             raise ValueError(
                 f"You already have a file called '{name}'. Add to it with document.write, or pick another name."
@@ -88,7 +97,7 @@ def build_tools(service: Any, *, llm: Any = None, guard: Any = None, timezone: s
         spec = {k: params.get(k) for k in ("content", "columns", "rows", "sheet", "title")}
         data = await _run(F.format_for(ext).create, spec, ext)
         try:
-            rec = await uploads.upload(user_id, name, data)
+            rec = await uploads.upload(user_id, name, data, origin=origin_of(task))
         except UploadError as exc:
             raise ValueError(str(exc)) from None
         return {
@@ -97,7 +106,7 @@ def build_tools(service: Any, *, llm: Any = None, guard: Any = None, timezone: s
             "type": ext,
             "kind": F.format_for(ext).kind,
             "size": rec["size"],
-            "note": "Saved with your documents. Add to it later with document.write; read it with document.read.",
+            "note": f"{KEPT_IN_DOCUMENTS} Add to it later with document.write; read it with document.read.",
         }
 
     # ---------------------------------------------------------------------------------------------- read / parse
@@ -322,6 +331,11 @@ def build_tools(service: Any, *, llm: Any = None, guard: Any = None, timezone: s
                     "columns": cols,
                     "rows": row_schema,
                     "sheet": {"type": "string", "description": "Sheet name for Excel (default Sheet1)."},
+                    "if_exists": {
+                        "type": "string",
+                        "enum": ["refuse", NUMBER_IT],
+                        "description": "When there is a document with this name: refuse (default), or number the new one: 'report (2).txt'.",
+                    },
                 },
                 "required": ["name"],
             },
