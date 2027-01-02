@@ -7,10 +7,14 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
+import jsonschema
 import pytest
 
 from pai.agent.models import AgentState
+from pai.config.models.situation import SituationConfig
 from pai.devices.models import DeviceStatus
+from pai.orchestration.builtin_capabilities import BuiltinCapabilityRegistry
+from pai.situation.handlers import SITUATION_ID, build_situation_capabilities
 from pai.situation.models import SituationPart
 from pai.situation.service import SituationService
 from pai.situation.sources import MAX_NAME_CHARS, SituationSources
@@ -256,3 +260,40 @@ async def test_the_limit_says_what_it_cut():
 async def test_a_picture_needs_a_user():
     with pytest.raises(ValueError, match="user_id"):
         await service().snapshot("")
+
+
+def capability(target: SituationService):
+    (built,) = build_situation_capabilities(target)
+    return built
+
+
+async def test_the_step_answers_in_its_declared_shape_and_not_about_its_own_request():
+    picture = service(
+        devices=devices(device()),
+        watches=Owned({"u1": [watch()]}),
+        tasks=tasks(task(TaskStatus.RUNNING, key="req:1:s2:task_1")),
+    )
+    picture.enabled = True
+    cap = capability(picture)
+    asking = SimpleNamespace(idempotency_key="req:1:s2:task_2")
+    result = await cap.handler({}, user_id="u1", task=asking)
+    jsonschema.validate(result, cap.output)
+    assert {line["part"] for line in result["lines"]} == {"devices", "watches"}
+    only = await cap.handler({"parts": ["watches"]}, user_id="u1", task=asking)
+    assert [line["ref"] for line in only["lines"]] == ["w1"]
+
+
+async def test_the_step_refuses_while_switched_off():
+    with pytest.raises(ValueError, match="switched off"):
+        await capability(service()).handler({}, user_id="u1", task=None)
+
+
+def test_the_switch_hides_the_step_and_the_limits_come_from_the_settings():
+    target = SituationService.from_config(SituationSources(), SituationConfig(max_lines=3, timeout_ms=200))
+    assert (target.enabled, target.max_lines, target.timeout_seconds) == (False, 3, 0.2)
+    registry = BuiltinCapabilityRegistry()
+    registry.register(capability(target))
+    registry.set_offered(SITUATION_ID, False)
+    assert SITUATION_ID not in registry.describe_with_schema()
+    registry.set_offered(SITUATION_ID, True)
+    assert SITUATION_ID in registry.describe_with_schema()

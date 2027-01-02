@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 from loguru import logger
 
+from pai.config.models.situation import SituationConfig
 from pai.situation.models import Situation, SituationLine, SituationPart
 from pai.situation.sources import Asked, SituationSources, Source
 from pai_trace.tracer import get_tracer
@@ -24,6 +25,20 @@ def _utcnow() -> datetime:
 
 class SituationService:
     """Reads the parts asked for side by side, under one timeout."""
+
+    enabled: bool = False
+
+    @classmethod
+    def from_config(cls, sources: SituationSources, config: SituationConfig) -> SituationService:
+        service = cls(sources)
+        service.apply_config(config)
+        return service
+
+    def apply_config(self, config: SituationConfig) -> None:
+        self.enabled = config.enabled
+        self.max_lines = config.max_lines
+        self.timeout_seconds = config.timeout_ms / 1000
+        self.recent = timedelta(minutes=config.recent_minutes)
 
     def __init__(
         self,
