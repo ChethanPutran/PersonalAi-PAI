@@ -8,7 +8,7 @@
 | Title | Intelligent executor |
 | Module | Orchestration, execution |
 | Status | Draft |
-| Implementation status | Phase 0 done, phases 1 to 4 not started |
+| Implementation status | Phases 0 to 2 done (step repair stays off, 10.2); phases 3 and 4 not started |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
 | Version | 1.4 |

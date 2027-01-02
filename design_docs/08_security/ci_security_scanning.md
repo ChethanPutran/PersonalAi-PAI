@@ -89,3 +89,8 @@ PostgreSQL is the production default, but only DDL text was tested before. `test
 ## 12. Remaining advisories checked 2026-12-22 (ISS-0302)
 
 The baseline (`scripts/lint_baseline/pip_audit.json`) has chromadb (3), orjson (4) and pillow (1). OSV lists no fixed version for any: chromadb 1.5.9, orjson 3.13.0 and pillow 13.0.0 are the latest releases and the advisories name them as `last_affected`. The lock is already on the newest of each, so nothing can be upgraded; re-run `pip-audit` when a release appears.
+
+## 13. Changes on 2027-01-02
+
+- The type ratchet installs `types-regex` with `mypy`; without it every pull request failed on `import regex` (ISS-0551).
+- The unused ChromaDB server left `docker/docker-compose.yml` (ISS-0550). The `chromadb` library advisories of section 12 stay in the baseline: PAI uses the embedded store.
