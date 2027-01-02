@@ -37,6 +37,7 @@ _PUBLIC_PATHS: set[str] = {
     "/prompt-tools.js",
     "/integrations-settings.js",
     "/todo-settings.js",
+    "/suggestions.js",
     "/skills-settings.js",
     "/skill-run.js",
     "/mic-worklet.js",  # the web voice call's microphone worklet (no data)

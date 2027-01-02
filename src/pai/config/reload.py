@@ -47,6 +47,7 @@ LIVE_GROUPS: dict[str, tuple[str, ...]] = {
     "appearance": ("appearance",),
     "alerts": ("alerts",),
     "situation": ("situation",),
+    "suggestions": ("suggestions",),
     "backups": ("backups.enabled", "backups.schedule", "backups.at", "backups.weekday", "backups.keep_last", "backups.include_files"),
     "skills": ("skills.enabled", "skills.max_per_user", "skills.max_body_chars", "skills.run_retention_days",
                "skills.max_offered", "skills.max_offered_chars"),
@@ -306,6 +307,14 @@ def _reload_alerts(context: Any, config: Any) -> str:
     return f"alerts: {'on' if config.alerts.enabled else 'off'}, {on} rule(s) on"
 
 
+def _reload_suggestions(context: Any, config: Any) -> str:
+    service = getattr(context, "suggestions", None)
+    if service is None:
+        return "suggestions are not running on this server"
+    service.apply_config(config.suggestions)
+    return f"suggestions: {'on' if config.suggestions.enabled else 'off'}"
+
+
 def _reload_situation(context: Any, config: Any) -> str:
     """Apply the limits and offer or hide `situation.get` (PAI-MEM-013); the capability lists are built again."""
     service = getattr(context, "situation", None)
@@ -334,6 +343,7 @@ _RELOADERS: dict[str, Callable[[Any, Any], str]] = {
     "appearance": _reload_appearance,
     "alerts": _reload_alerts,
     "situation": _reload_situation,
+    "suggestions": _reload_suggestions,
     "backups": _reload_backups,
     "skills": _reload_skills,
 }

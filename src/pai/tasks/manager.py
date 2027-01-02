@@ -890,6 +890,10 @@ class TaskManager(Manager):
         # A repeated run() (client retry, DAG re-drive, recovery) joins it instead of
         # creating — and executing — a duplicate.
         fingerprint = content_fingerprint(task_spec)
+        if context.from_suggestion and not str(task_spec.capability or "").startswith("chat."):
+            marks = dict(task_spec.metadata or {})
+            marks[TAINTED_INPUTS_KEY] = sorted({*(marks.get(TAINTED_INPUTS_KEY) or []), "suggestion"})
+            task_spec = dataclasses.replace(task_spec, metadata=marks)
         idempotency_key = context.task_key(task_id)
         if content_key:
             idempotency_key = f"{idempotency_key}#{fingerprint}"

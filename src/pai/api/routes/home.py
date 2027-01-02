@@ -37,6 +37,7 @@ _SITE_HEADER_JS = _PAGE.with_name("site-header.js")
 _PROMPT_TOOLS_JS = _PAGE.with_name("prompt-tools.js")
 _INTEGRATIONS_JS = _PAGE.with_name("integrations-settings.js")
 _TODO_JS = _PAGE.with_name("todo-settings.js")
+_SUGGESTIONS_JS = _PAGE.with_name("suggestions.js")
 _SKILLS_JS = _PAGE.with_name("skills-settings.js")
 _SKILL_RUN_JS = _PAGE.with_name("skill-run.js")
 _MIC_WORKLET_JS = _PAGE.with_name("mic-worklet.js")
@@ -157,6 +158,12 @@ async def integrations_settings_script() -> Response:
 async def todo_settings_script() -> Response:
     """The To-do section of the web Settings page. Static, public."""
     return _script(_TODO_JS)
+
+
+@router.get("/suggestions.js", include_in_schema=False)
+async def suggestions_script() -> Response:
+    """What PAI noticed and offers to do, used by the chat and Settings pages."""
+    return _script(_SUGGESTIONS_JS)
 
 
 @router.get("/skills-settings.js", include_in_schema=False)

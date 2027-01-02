@@ -149,6 +149,7 @@ from pai_trace.tracer import get_tracer, set_attribute_once
 if TYPE_CHECKING:
     from pai.documents.service import DocumentService
     from pai.llm.limits import UsageGuard
+    from pai.suggestions.service import SuggestionService
 
 _MAX_CANCEL_REQUESTS = 1000  # remembered cancel flags; the oldest are dropped
 
@@ -235,6 +236,8 @@ class TaskOrchestrator(Manager):
     transfer_check: Callable[[Plan, ExecutionContext], Awaitable[Plan | None]] | None = None
     #: Set when the situation feature is wired (pai.situation.direct): answers some messages without a model.
     situation_answers: Callable[[str, str, str | None], Awaitable[DirectAnswer | None]] | None = None
+    #: Offers the chat route accepts (pai.suggestions); set when wired.
+    suggestions: SuggestionService | None = None
 
     def __init__(
         self,
@@ -880,7 +883,10 @@ class TaskOrchestrator(Manager):
         # The previous turn asked a question (chat.ask) and this message answers it: plan the WHOLE original request.
         planning_goal = goal
         own_steps = bool(getattr(self._request_strategy(), "own_outline", False))  # a skill run (PAI-ORCH-023)
-        pending = None if agent_id or own_steps else self._pending().take(user_id, execution_context.session_id)
+        execution_context.from_suggestion = bool((context or {}).get("suggestion_id"))
+        # the words of an accepted offer are no answer to an earlier question
+        alone = agent_id or own_steps or execution_context.from_suggestion
+        pending = None if alone else self._pending().take(user_id, execution_context.session_id)
         if pending is not None:
             planning_goal = resume_goal(pending, goal)
 

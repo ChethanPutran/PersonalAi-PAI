@@ -158,11 +158,13 @@ class Kit:
         pre_approved=False,
         origin=Origin.USER_DIRECT,
         settle=3.0,
+        from_suggestion=False,
     ):
         ctx = ExecutionContext(
             user_id=user,
             session_id=session,
             origin=origin,
+            from_suggestion=from_suggestion,
             pre_approved=pre_approved,
             metadata={"allowed_devices": [DEVICE]},
         )

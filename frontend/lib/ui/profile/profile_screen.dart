@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:pai_mobile/device/repositories/device_repository.dart';
 import 'package:pai_mobile/models/device.dart';
 
+import '../../suggestions/suggestion_api.dart';
+import '../suggestions/suggestion_settings.dart';
 import '../../channels/log_streaming.dart';
 import '../../device/resource_sharing.dart';
 import '../../cloud_server/cloud_server.dart';
@@ -532,6 +534,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ],
             ),
           if (widget.serverSection != null) _CollapsibleSection(title: 'PAI server', children: [widget.serverSection!]),
+          if (widget.account != null)
+            _CollapsibleSection(
+              title: 'Suggestions',
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: PaiSpacing.lg),
+                  child: SuggestionSettings(api: SuggestionApi(widget.account!.api)),
+                ),
+              ],
+            ),
           if (widget.account != null)
             _CollapsibleSection(
               title: 'Two-step verification',

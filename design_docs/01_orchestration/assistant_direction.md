@@ -198,8 +198,8 @@ Every phase of every stage, in the order to build them. A phase is one pull requ
 | 10 | R2 | Repair lessons | PAI-MEM-014 | E1 | Pending |
 | 11 | R3 | Page "What PAI has learned" | PAI-MEM-014 | R2 | Pending |
 | 12 | R4 | Known names, after a yes | PAI-MEM-014 | R3 | Pending |
-| 13 | A1 | Notices with levels and limits | PAI-AGT-008 | | Pending |
-| 14 | A2 | Offers with one tap | PAI-AGT-008 | A1, E1 | Pending |
+| 13 | A1 | Notices with levels and limits | PAI-AGT-008 | | Done (2027-01-02), off by default |
+| 14 | A2 | Offers with one tap | PAI-AGT-008 | A1, E1 | Built (2027-01-02), off by default; real-device watch test pending |
 | 15 | A3 | More kinds, keep what is used | PAI-AGT-008 | A2 and two weeks of use | Pending |
 | 16 | A4 | Event rules | PAI-AGT-008 | A3, security review | Pending |
 | Any time | S3 | Situation for the agent | PAI-MEM-013 | S1 | Done (PR #733), off by default |

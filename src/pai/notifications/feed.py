@@ -48,6 +48,7 @@ class NotificationKind(StrEnum):
     INTEGRATION = "integration"  # a connected service needs the user to connect it again
     ALERT = "alert"  # an admin alert fired or cleared (admins only; pai.alerts)
     REGISTRATION = "registration"  # an account waits for approval (admins only; pai.security.registration)
+    SUGGESTION = "suggestion"  # something happened that the user may want to act on (pai.suggestions)
 
 
 REQUEST_KINDS = (NotificationKind.REQUEST_FINISHED, NotificationKind.REQUEST_FAILED)

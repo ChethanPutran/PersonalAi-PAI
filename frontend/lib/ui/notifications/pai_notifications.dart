@@ -19,6 +19,7 @@ enum PaiNotificationKind {
   transfer,
   schedule,
   plugin,
+  suggestion,
 }
 
 /// One entry of the notifications list.
@@ -70,6 +71,7 @@ class PaiNotification {
     PaiNotificationKind.transfer => 'Transfers',
     PaiNotificationKind.schedule => 'Automations',
     PaiNotificationKind.plugin => 'Capabilities',
+    PaiNotificationKind.suggestion => 'Open chat',
   };
 
   /// The same entry, read.
@@ -100,6 +102,7 @@ class PaiNotification {
       'transfer' => PaiNotificationKind.transfer,
       'schedule' => PaiNotificationKind.schedule,
       'plugin_failed' => PaiNotificationKind.plugin,
+      'suggestion' => PaiNotificationKind.suggestion, // the offer waits above the chat box
       'integration' => PaiNotificationKind.plugin, // both open Capabilities, where Integrations is
       _ => e.level == 'error' ? PaiNotificationKind.failed : PaiNotificationKind.finished,
     },

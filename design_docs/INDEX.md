@@ -252,7 +252,7 @@
 | PAI-AGT-005 | [Legacy `pai.agents` (BaseAgent, AgentManager)](11_agents_and_automation/legacy_agents.md) | Deprecated | Partially Implemented stubs |
 | PAI-AGT-006 | [Plan: routines, cross-device handoff, integrations, intelligence](11_agents_and_automation/routines_handoff_integrations_plan.md) | Proposed | Not audited |
 | PAI-AGT-007 | [Agent Loop Bounds, Tool-Output Injection and Cost: Deep Audit](11_agents_and_automation/agent_loop_bounds_audit.md) | Approved | Audit of an implemented feature |
-| PAI-AGT-008 | [Suggestions and Event Rules (PAI acts first)](11_agents_and_automation/suggestions.md) | Draft | **Not Started** |
+| PAI-AGT-008 | [Suggestions and Event Rules (PAI acts first)](11_agents_and_automation/suggestions.md) | Approved | **Partial** |
 
 ### 12 Builtin Plugins
 | ID | Document | Design status | Implementation status |

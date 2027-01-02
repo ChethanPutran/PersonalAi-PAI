@@ -58,6 +58,7 @@ from pai.config.models.security import SecurityConfig
 from pai.config.models.situation import SituationConfig
 from pai.config.models.skills import SkillsConfig
 from pai.config.models.storage import StorageConfig
+from pai.config.models.suggestions import SuggestionsConfig
 from pai.config.models.task_events import TaskEventsConfig
 from pai.config.models.tasks import TaskConfig
 from pai.config.models.tracing import TracingConfig
@@ -303,6 +304,7 @@ class Config(BaseSettings):
     backups: BackupsConfig = Field(default_factory=BackupsConfig)  # admin Backups page (PAI-API-008)
     integrations: IntegrationsConfig = Field(default_factory=IntegrationsConfig)  # connected services (PAI-PLG-019)
     situation: SituationConfig = Field(default_factory=SituationConfig)  # what is going on right now (PAI-MEM-013)
+    suggestions: SuggestionsConfig = Field(default_factory=SuggestionsConfig)  # PAI tells and offers (PAI-AGT-008)
     skills: SkillsConfig = Field(default_factory=SkillsConfig)  # step-by-step processes users save (PAI-ORCH-023)
     voice: VoiceConfig = Field(default_factory=VoiceConfig)
     resource_monitor: ResourceMonitorConfig = Field(default_factory=ResourceMonitorConfig)

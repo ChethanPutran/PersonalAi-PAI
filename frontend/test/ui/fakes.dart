@@ -120,6 +120,7 @@ class FakeChatService extends ChatService {
     List<String> attachments = const [],
     String? messageId,
     String? editMessageId,
+    String? suggestionId,
     dynamic client,
   }) => stream.stream;
 }

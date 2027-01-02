@@ -7,13 +7,13 @@
 | Document ID | PAI-AGT-008 |
 | Title | From an event to a suggestion, and later to an action the user approved in advance |
 | Module | [11 Agents and automation](README.md) |
-| Status | Draft |
-| Implementation status | Not started |
+| Status | Approved for A1, A2 |
+| Implementation status | Partial: A1 and A2 built (server, web, app); the real-device watch test, A3 and A4 remain |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.1 |
+| Version | 1.2 |
 | Related | [assistant_direction.md](../01_orchestration/assistant_direction.md) (PAI-ORCH-040: this is its stage 4), [watchers.md](watchers.md) (PAI-AGT-004), [situation.md](../05_memory_and_context/situation.md) (PAI-MEM-013), [skills.md](../01_orchestration/skills.md) (PAI-ORCH-023), [notifications.md](../04_communication/notifications.md) (PAI-COM-007) |
-| Implementation references | Existing: `notifications/recorder.py` (`RecordingNotifier`), `notifications/feed.py`, `scheduler/validation.py` (`ScheduleValidator.preflight`), `scheduler/consent.py`. New (proposed): `pai/suggestions/` |
+| Implementation references | Built: `pai/suggestions/`, `api/routes/suggestions.py`, `api/user/suggestions.js`. Existing: `notifications/recorder.py` (`RecordingNotifier`), `notifications/feed.py`, `scheduler/validation.py` (`ScheduleValidator.preflight`), `scheduler/consent.py`. New (proposed): `pai/suggestions/` |
 
 ## 2. Problem Statement
 
@@ -250,9 +250,19 @@ Where this section and an earlier one differ, this section is the newer one. It 
 
 A2's end-to-end test and A3's two weeks of use cannot be done unattended.
 
+### Built (2027-01-02)
+
+- **No accept route.** An offer is taken by sending `suggestion_id` to `POST /chat` or `/chat/stream`: the server claims the offer once, replaces the message with the stored text, drops attachments and edits, and answers 409 when it is not open. It is then an ordinary request, so streaming, approvals and deletion need nothing new.
+- The mark is set in `TaskManager.run` (`tainted_inputs: ["suggestion"]` on every non-chat step), the one place JSON plans, scripts, retries and later stages all pass. An offer never answers a pending `chat.ask` question.
+- **Screens.** Offers are cards above the chat box (web and app, both looks), not buttons inside the notification entry: the HUD look has no notifications page, and one place serves both. A `suggestion` entry in the quiet look's list opens the chat. Levels and quiet hours are a Settings section on both.
+- `job_failed` is offered only when the watch has a log. `suggestions.enabled` is reloadable and off; the notification feed must be on.
+- Proven by `tests/server/test_suggestions.py`, `tests/consent/test_builtin_confirmation.py` (an accepted offer asks despite a grant or pre-approval), `tests/server/test_web_suggestions.py` and `tests/admin/js/web_suggestions.test.mjs`; app: `frontend/test/suggestions/suggestions_test.dart`.
+- Not done: the end-to-end watch test on a real device (needs the owner's device); A3; A4.
+
 ## 13. Change History
 
 | Version | Date | Change |
 |---|---|---|
 | 1.0 | 2026-12-31 | First design |
 | 1.1 | 2027-01-02 | Build design added after checking the draft against the code |
+| 1.2 | 2027-01-02 | A1 and A2 built on the server and web |

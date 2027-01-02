@@ -63,6 +63,7 @@ class ChatService {
     List<String> attachments = const [],
     String? messageId,
     String? editMessageId,
+    String? suggestionId,
     SseClient? client,
   }) {
     final sse = client ?? SseClient();
@@ -77,6 +78,7 @@ class ChatService {
         if (attachments.isNotEmpty) 'attachments': attachments,
         'message_id': ?messageId,
         'edit_message_id': ?editMessageId,
+        'suggestion_id': ?suggestionId,
       },
       silence: _streamSilence,
     );
@@ -101,6 +103,7 @@ class ChatService {
     List<String> attachments = const [],
     String? messageId,
     String? editMessageId,
+    String? suggestionId,
   }) async {
     final result = await api.post('/chat', {
       'device_id': deviceId,
@@ -110,6 +113,7 @@ class ChatService {
       if (attachments.isNotEmpty) 'attachments': attachments,
       'message_id': ?messageId,
       'edit_message_id': ?editMessageId,
+      'suggestion_id': ?suggestionId,
     }, headers: idempotencyKey == null ? null : {'Idempotency-Key': idempotencyKey});
 
     // If this was /new, adopt the new session id.

@@ -1172,6 +1172,37 @@ class NotificationModel(Base):
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class SuggestionModel(Base):
+    """One thing PAI told or offered a user (pai.suggestions, PAI-AGT-008). Holds fixed phrases and cleaned names only."""
+
+    __tablename__ = "suggestions"
+    __table_args__ = (Index("ix_suggestions_user_created", "user_id", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    subject_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    subject_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    request_text: Mapped[str] = mapped_column(String(400), default="")
+    state: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    request_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+
+
+class SuggestionLevelModel(Base):
+    """A user's level for one kind of suggestion, and (kind ``quiet_hours``) their quiet hours."""
+
+    __tablename__ = "suggestion_levels"
+
+    user_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(32), primary_key=True)
+    level: Mapped[str] = mapped_column(String(16), nullable=False)
+    changed_by: Mapped[str] = mapped_column(String(8), nullable=False)
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
 class AlertModel(Base):
     """One admin alert (pai.alerts, design PAI-OBS-010): a rule that fired for one subject (a device, a provider,
     a user, the database, a cloud server or the whole server). At most one OPEN alert (firing or acknowledged) per

@@ -18,6 +18,8 @@ import 'package:pai_mobile/plugins/permissions/permission_models.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../chat/chat_service.dart';
+import '../../suggestions/suggestion_api.dart';
+import '../suggestions/suggestion_offers.dart';
 import '../../chat/chat_handoff.dart';
 import '../../chat/chat_attachments.dart';
 import '../../chat/chat_stream.dart';
@@ -65,7 +67,11 @@ class ChatScreen extends StatefulWidget {
     this.devices,
     this.skillsAvailable,
     this.integrations,
+    this.suggestions,
   });
+
+  /// What PAI noticed and offers to do, shown above the composer. Null hides it.
+  final SuggestionApi? suggestions;
 
   /// For the Connect button under a reply. Null hides it.
   final IntegrationsApi? integrations;
@@ -282,6 +288,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void dispose() {
     _lifecycle.dispose();
+    _offerReload.dispose();
     _recovery?.stop();
     _authListener?.removeListener(_onAuthChanged);
     widget.handoff?.removeListener(_onHandoff);
@@ -466,12 +473,13 @@ class _ChatScreenState extends State<ChatScreen> {
   /// What the composer sends: the message being edited, if any, is replaced. Everything else that sends uses [_send].
   Future<void> _submit() => _send(edited: _editing);
 
-  Future<void> _send({ChatMessage? edited}) async {
-    final attach = _attachments;
+  Future<void> _send({ChatMessage? edited, Suggestion? offer}) async {
+    // An offer is its own message: what is being typed, and its files, stay where they are.
+    final attach = offer == null ? _attachments : null;
     final attached = attach != null && !attach.isEmpty;
     // Files still uploading, or one that failed (remove it), keep the message from going out half-prepared.
     if (attached && !attach.readyToSend) return;
-    var text = controller.text.trim();
+    var text = offer?.requestText ?? controller.text.trim();
     if (text.isEmpty && attached) text = 'Please read the attached file${attach.items.length > 1 ? 's' : ''}.';
     if (text.isEmpty || loading) return;
     String? replaces;
@@ -490,13 +498,13 @@ class _ChatScreenState extends State<ChatScreen> {
       if (at >= 0) setState(() => messages.removeRange(at, messages.length));
       if (_compaction.summarizedMessages > messages.length) _compaction.reset();
     }
-    _endEdit(restoreDraft: false);
+    if (offer == null) _endEdit(restoreDraft: false);
     final messageId = ChatService.newMessageId();
     final attachmentIds = attached ? attach.ids : const <String>[];
     final attachmentNames = attached ? [for (final a in attach.items) a.name] : const <String>[];
     final attachmentSizes = attached ? {for (final a in attach.items) a.name: a.size} : const <String, int>{};
 
-    controller.clear();
+    if (offer == null) controller.clear();
     // The files belong to this message now: off the box at once, uploads deleted after the reply.
     final sentFiles = attached ? attach.detach() : const <ChatAttachment>[];
     if (!mounted) return;
@@ -527,7 +535,13 @@ class _ChatScreenState extends State<ChatScreen> {
 
       // The reply streams in token-by-token; `_runTurn` falls back to the
       // plain POST /chat if streaming is unavailable.
-      await _runTurn(text, attachments: attachmentIds, messageId: messageId, editMessageId: replaces);
+      await _runTurn(
+        text,
+        attachments: attachmentIds,
+        messageId: messageId,
+        editMessageId: replaces,
+        suggestionId: offer?.id,
+      );
       if (attached) await attach.discard(sentFiles); // the files were for this message: drop the uploads
 
       // Clear the status bubble now that the reply has arrived. The
@@ -574,9 +588,22 @@ class _ChatScreenState extends State<ChatScreen> {
       _scrollToBottom();
     } finally {
       if (mounted) setState(() => loading = false);
+      if (mounted) _offerReload.value++;
       _onHandoff();
     }
   }
+
+  final ValueNotifier<int> _offerReload = ValueNotifier(0);
+
+  bool _takeOffer(Suggestion offer) {
+    if (loading) return false;
+    unawaited(_send(offer: offer));
+    return true;
+  }
+
+  Widget _offers() => widget.suggestions == null
+      ? const SizedBox.shrink()
+      : SuggestionOffers(api: widget.suggestions!, onAccept: _takeOffer, reload: _offerReload);
 
   /// After an edit that failed: the messages were taken off the screen, so show what the server really holds. The new
   /// text goes back in the composer when it was not stored.
@@ -649,6 +676,7 @@ class _ChatScreenState extends State<ChatScreen> {
     required String messageId,
     List<String> attachments = const [],
     String? editMessageId,
+    String? suggestionId,
   }) async {
     final key = const Uuid().v4();
     final msgId = 'local-${DateTime.now().microsecondsSinceEpoch}';
@@ -695,6 +723,7 @@ class _ChatScreenState extends State<ChatScreen> {
         attachments: attachments,
         messageId: messageId,
         editMessageId: editMessageId,
+        suggestionId: suggestionId,
       ),
     );
     ChatMessage? recovered;
@@ -808,6 +837,7 @@ class _ChatScreenState extends State<ChatScreen> {
         attachments: attachments,
         messageId: messageId,
         editMessageId: editMessageId,
+        suggestionId: suggestionId,
       );
       totalMs = res.elapsedMs;
       _offersByMessage[msgId] = res.connect;
@@ -920,6 +950,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 Expanded(
                   child: ListenableBuilder(listenable: _compaction, builder: (c, _) => _buildMessageList(c)),
                 ),
+                _offers(),
                 _buildInputRow(context),
               ],
             ),
@@ -1096,6 +1127,7 @@ class _ChatScreenState extends State<ChatScreen> {
               Expanded(
                 child: ListenableBuilder(listenable: _compaction, builder: (c, _) => _buildQuietMessages(c)),
               ),
+              _offers(),
               _buildQuietComposer(context),
             ],
           ),
