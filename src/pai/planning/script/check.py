@@ -551,7 +551,11 @@ class _Checker:
             opened, use = (f'{name}(path, "{mode or "w"}")', f"{WRITE_METHOD}(text)")
             if mode == READ_MODE:
                 opened, use = f"{name}(path)", "read()"
-            self._issue(node, "a file is used where it is opened", f"with {opened} as f:, or {opened}.{use}")
+            hint = f"with {opened} as f:, or {opened}.{use}"
+            app = f"{name.removesuffix(f'.{OPEN}')}.app.open"
+            if mode == READ_MODE and self._names.is_tool(app):
+                hint += f"; to show the file in an app, {app}(path)"
+            self._issue(node, "a file is used where it is opened", hint)
 
     def _functions_that_reach_outside(self) -> tuple[set[str], frozenset[str]]:
         """Names of the functions that call a tool, print or ask, themselves or through another one."""

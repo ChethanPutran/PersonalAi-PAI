@@ -11,7 +11,7 @@
 | Implementation status | P2 and P3 are built: straight scripts run end to end with `orchestration.plan_language: script` (the default since 2027-01-02). P4 is built too: conditions, `try`, loops that read. Of P6, going on after a failed step and `more(...)` and looking first and the worded steps of skills are built (section 7), so P6 is complete |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.25 |
+| Version | 1.29 |
 | Phases | P2, P3, P4 and P6 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_language.md](script_language.md) (PAI-ORCH-043), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041) |
 | Implementation references | New: `planning/script/{catalogue,shell_names,sites,compile,table,host,record,prepared,runner,author,planner}.py`, `orchestration/script_reply.py`, `prompts/planning/script/`. Changed: `planning/{planner,dag_scheduler,models}.py`, `plans/record.py`, `orchestration/reply_composer.py` |
@@ -683,3 +683,4 @@ are byte for byte those of before.
 | 1.26 | 2027-01-02 | Only `<device>.open`, `document.open` and `temp.open` are Python's `open` (ISS-0558). Read as meant: `app.open(path)`, `laptop.shell(...)`, `files.write(...)`, `ls(name=...)`. A `break` that no call of its loop decides is planned (ISS-0557) |
 | 1.27 | 2027-01-02 | A script that looks in files for the log of a container is told to read it with `docker.logs` (ISS-0553) |
 | 1.28 | 2027-01-02 | A call made beside a `break` does not decide where its loop ends, so "find it, act on it, stop" is planned (ISS-0562) |
+| 1.29 | 2027-01-02 | A `<device>.open(path)` on a line of its own reads and writes nothing, so it is read as `<device>.app.open(url=path)`; a refused read of it is told about `app.open` (ISS-0563) |

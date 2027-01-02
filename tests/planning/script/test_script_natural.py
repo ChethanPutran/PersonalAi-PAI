@@ -216,3 +216,38 @@ def test_opening_in_an_app_is_not_opening_to_read(inputs: PlanningInputs) -> Non
 )
 def test_the_name_pai_uses_itself_leads_to_the_name_of_scripts(script: str, hint: str, inputs: PlanningInputs) -> None:
     assert hint in texts(check(script, inputs))
+
+
+@pytest.mark.parametrize(
+    ("script", "meant"),
+    [
+        (_LIST + "laptop.open(path)", _LIST + "laptop.app.open(url=path)"),
+        (_LIST + "laptop.open(path=path)", _LIST + "laptop.app.open(url=path)"),
+        ('laptop.open("/tmp/a.txt")', 'laptop.app.open(url="/tmp/a.txt")'),
+        # something is read or written, or it is not a path: it stays, and the checks speak
+        (_LIST + "text = laptop.open(path)", _LIST + "text = laptop.open(path)"),
+        (_LIST + "laptop.open(path).read()", _LIST + "laptop.open(path).read()"),
+        (_LIST + 'laptop.open(path, "w")', _LIST + 'laptop.open(path, "w")'),
+        ('laptop.open("calculator")', 'laptop.open("calculator")'),
+    ],
+)
+def test_a_file_that_is_only_opened_is_shown_in_an_app(script: str, meant: str, inputs: PlanningInputs) -> None:
+    assert _meant(script, inputs) == meant
+
+
+def test_a_file_written_and_then_only_opened_is_planned(inputs: PlanningInputs) -> None:
+    """ISS-0563: refused three times with "a file is used where it is opened", and the request failed."""
+    script = dedent("""\
+        path = laptop.documents + "/checklist.txt"
+        with laptop.open(path, "w") as f:
+            f.write("1. Back up the SDK.\\n")
+        laptop.open(path)
+        """)
+    made = compiled(with_own_names(script, ScriptCatalogue(inputs, fleet.LAPTOP)), inputs)
+    assert [task.capability for task in made.tasks] == ["files.write", "app.open"]
+    assert made.tasks[1].after == [made.tasks[0].id]  # it waits for the write
+
+
+def test_a_kept_file_is_not_shown_in_an_app_by_the_hint(inputs: PlanningInputs) -> None:
+    found = check(_LIST + "text = laptop.open(path)", inputs)
+    assert "laptop.app.open(path)" in texts(found)
