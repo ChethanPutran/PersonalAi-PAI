@@ -161,3 +161,10 @@ def test_folders_need_facts() -> None:
         taken=(),
     )
     assert device.folders == {}
+
+
+def test_a_device_in_front_of_a_tool_that_ends_a_job_says_nothing(catalogue: ScriptCatalogue) -> None:
+    stop = next(name for name, tool in catalogue.tools.items() if tool.capability == "watch.stop")
+    device = catalogue.devices[0].name
+    assert catalogue.is_tool(f"{device}.{stop}") and catalogue.find(f"{device}.{stop}").device is None
+    assert not catalogue.is_tool(f"{device}.notes.create")

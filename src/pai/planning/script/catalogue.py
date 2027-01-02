@@ -59,6 +59,8 @@ _ALIKE = 0.75  # how much of two names has to be the same
 _MAX_CALLS_TOLD = 12
 _FIRST_SENTENCE = re.compile(r"(?<=[.;:])\s")
 _NO_DEVICE = (None, "", "self", "server")
+#: Families whose tools end or look at one job by its id: a device written in front of one says nothing.
+_BY_ID_FAMILIES = frozenset({"watch", "transfer", "agent"})
 
 
 class ScriptParameter(BaseModel):
@@ -277,7 +279,12 @@ class ScriptCatalogue:
     def _main_name(self, name: str) -> str:
         root, dot, rest = name.partition(".")
         device = self._device_names.get(root)
-        return f"{device.name}{dot}{rest}" if device is not None else name
+        if device is None:
+            return name
+        full = f"{device.name}{dot}{rest}"
+        if full not in self._names and rest.split(".")[0] in _BY_ID_FAMILIES and self._where.get(rest) == ():
+            return rest
+        return full
 
     def shown_capabilities(self) -> set[str]:
         """What the prompt describes."""

@@ -59,6 +59,7 @@ from pai.security.manager import SecurityManager
 from pai.security.password_reset import PasswordResets
 from pai.session.manager import SessionManager
 from pai.situation.block import SituationBlock
+from pai.situation.direct import answer_for
 from pai.situation.handlers import SITUATION_ID
 from pai.situation.service import SituationService
 from pai.situation.sources import SituationSources, schedule_reader
@@ -779,6 +780,7 @@ def create_app_context(config: Config) -> PAIAppContext:
     )
     builtin_registry.set_offered(SITUATION_ID, situation.enabled)
     orchestrator.fast_router.looks_now = lambda: situation.enabled
+    orchestrator.situation_answers = partial(answer_for, situation)
     if (decomposer := getattr(orchestrator.planner, "goal_decomposer", None)) is not None:
         decomposer.situation = SituationBlock(situation)
     agent_runtime.use_situation(partial(SituationBlock(situation).for_agent, timezone=timezone))

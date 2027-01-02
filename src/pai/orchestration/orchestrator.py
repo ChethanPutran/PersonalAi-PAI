@@ -132,6 +132,7 @@ from pai.security.authorization.decision import DecisionEffect
 from pai.security.guards.llm_guard import PromptGuard
 from pai.security.guards.plugin_guard import PluginGuard
 from pai.security.manager import SecurityManager
+from pai.situation.direct import DirectAnswer, plan_of
 from pai.skills import entry as skill_entry
 from pai.skills.run import SkillStrategy
 from pai.skills.service import RUN_COMMAND, SkillError, SkillService, status_of
@@ -188,6 +189,7 @@ class RequestTurn:
     route: TurnRoute = TurnRoute.ACT
     route_how: str = ""
     classify_while_planning: bool = False
+    direct: DirectAnswer | None = None  # "stop it", "is anything wrong?": answered by code
 
 
 @dataclass
@@ -230,6 +232,8 @@ class TaskOrchestrator(Manager):
 
     # Set by app_context once file transfers exist: a plan -> the question to ask instead (pai.transfer.preflight).
     transfer_check: Callable[[Plan, ExecutionContext], Awaitable[Plan | None]] | None = None
+    #: Set when the situation feature is wired (pai.situation.direct): answers some messages without a model.
+    situation_answers: Callable[[str, str, str | None], Awaitable[DirectAnswer | None]] | None = None
 
     def __init__(
         self,
@@ -930,6 +934,10 @@ class TaskOrchestrator(Manager):
                 own_steps=own_steps,
                 agent_id=agent_id,
             )
+            if self.situation_answers is not None and retry_turn is None and not own_steps and planning_goal == goal:
+                turn.direct = await self.situation_answers(
+                    execution_context.user_id, goal, execution_context.request_id
+                )
             await self._choose_route(turn)
             planned = await self._make_plan(turn)
             if planned is None:
@@ -1080,6 +1088,8 @@ class TaskOrchestrator(Manager):
                 turn.route, turn.route_how = TurnRoute.ACT, "retry"  # nothing to classify: a rerun or an explanation
             elif turn.own_steps:
                 turn.route, turn.route_how = TurnRoute.ACT, "skill"
+            elif turn.direct is not None:
+                turn.route, turn.route_how = TurnRoute.ACT, "situation"
             else:
                 quick = self.fast_router.quick(turn.planning_goal)
                 if quick is not None:
@@ -1114,6 +1124,9 @@ class TaskOrchestrator(Manager):
                 plan.tasks[0].parameters["answer"] = turn.retry.explain  # said as written, no model call
                 plan.metadata["retry_explained"] = turn.retry.parent_plan_id
                 planner_span.set_attribute("retry", turn.retry.choice.decision.value)
+            elif turn.direct is not None:
+                plan = plan_of(turn.direct, self.planner.chat_only_plan(turn.goal, turn.planning_context))
+                planner_span.set_attribute("situation_answer", turn.direct.capability or "reply")
             elif turn.route is TurnRoute.CHAT:
                 plan = self.planner.chat_only_plan(turn.planning_goal, turn.planning_context)
                 planner_span.set_attribute("fast_chat_path", True)

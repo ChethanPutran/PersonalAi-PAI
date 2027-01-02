@@ -275,5 +275,8 @@ def build_watch_capabilities(service: WatchService) -> list[BuiltinCapability]:
             parameters={"type": "object", "properties": watch_id, "required": ["watch_id"]},
             output=_view,
             handler=_stop,
+            # A wrong pick by a model would silently end the notifications the user is waiting for.
+            requires_confirmation=True,
+            confirmation_reason="Stops watching the job: no more notifications will come. The job keeps running.",
         ),
     ]
