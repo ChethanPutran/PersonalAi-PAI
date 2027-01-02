@@ -17,6 +17,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from pai.planning.coverage import SAVE_TO_FILE_ISSUE
 from pai.planning.device_hint import device_named_by_name, device_named_in
+from pai.planning.errors import CannotPlanError
 
 FILES_FAMILY_PREFIX = "files."
 _UNAVAILABLE_FILES_CAPABILITY = f"requested capability '{FILES_FAMILY_PREFIX}"  # GoalDecomposer's unknown-id message
@@ -58,10 +59,10 @@ class DeviceFiles:
     state: FilesState
 
 
-class MissingToolsError(ValueError):
-    """No connected device can do what the goal needs. The message is written for the user.
+class MissingToolsError(CannotPlanError):
+    """No connected device can do what the goal needs."""
 
-    A ValueError like every other rejected plan, so callers that treat those as fatal are unchanged."""
+    code = "missing_tools"
 
 
 class DeviceLister(Protocol):

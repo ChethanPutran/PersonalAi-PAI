@@ -10,7 +10,7 @@ from loguru import logger
 
 from pai.llm.limits import UsageLimitExceeded
 from pai.orchestration.streaming import ReplySink
-from pai.planning.missing_tools import MissingToolsError
+from pai.planning.errors import CannotPlanError
 from pai.storage.repositories.chat import ChatRepository
 from pai.voice.session import STEP_STAGE, StatusCallback, TurnOutcome
 from pai_bus import Event
@@ -101,7 +101,7 @@ class OrchestratorTurnRunner:
             return TurnOutcome(reply=_TIMEOUT_REPLY, status="failed")
         except asyncio.CancelledError:
             raise
-        except (UsageLimitExceeded, MissingToolsError) as exc:
+        except (UsageLimitExceeded, CannotPlanError) as exc:
             # Say why (the limit and when it resets, the device without the plugin) instead of a generic error.
             reply = str(exc)
             await self._append(session_id, "assistant", reply, status="failed")

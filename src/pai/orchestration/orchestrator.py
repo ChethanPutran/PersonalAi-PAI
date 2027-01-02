@@ -1469,6 +1469,7 @@ class TaskOrchestrator(Manager):
         schedule, and whether it asks once for all it reads (PAI-ORCH-045).
         At start and by the settings reload; a plan that is under way goes on as it was made."""
         self.planner.plan_language = orchestrator_config.plan_language
+        self.planner.plan_language_fallback = orchestrator_config.plan_language_fallback
         self.planner.script_changing_loops = orchestrator_config.script_changing_loops
         self.planner.script_schedules = orchestrator_config.script_schedules
         self.script_group_approvals = orchestrator_config.script_group_approvals
