@@ -137,13 +137,15 @@ export function timeConstraints(vg) {
   return out;
 }
 
-/** One label per level: {layer, started_at (earliest node of the level), offset_ms from the first node of the graph, count}. */
+/** One label per level: {layer, x, y (where the level starts), started_at (earliest node of the level), offset_ms from the
+ *  first node of the graph, count}. */
 export function levelLabels(vg, positions) {
   const first = Math.min(...(vg?.nodes || []).map((n) => n.started_at).filter((t) => t != null));
   const byLayer = new Map();
   for (const n of vg?.nodes || []) {
     const p = positions?.[n.id]; if (!p) continue;
-    const e = byLayer.get(p.layer) || { layer: p.layer, x: p.x, w: p.w, started_at: null, count: 0 };
+    const e = byLayer.get(p.layer) || { layer: p.layer, x: p.x, y: p.y, w: p.w, h: p.h, started_at: null, count: 0 };
+    e.x = Math.min(e.x, p.x); e.y = Math.min(e.y, p.y);
     e.count++; if (n.started_at != null && (e.started_at == null || n.started_at < e.started_at)) e.started_at = n.started_at;
     byLayer.set(p.layer, e);
   }

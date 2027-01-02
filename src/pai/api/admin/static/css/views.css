@@ -307,6 +307,8 @@ th[aria-sort="ascending"] .th-sort, th[aria-sort="descending"] .th-sort { color:
 .explore-row { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .lvl-label { fill: var(--text-faint); font-family: var(--font-mono); font-size: var(--fs-2xs); letter-spacing: .04em; }
 .lvl-line { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 6; }
+.edge { marker-end: url(#dag-arrow); } .edge.hot { marker-end: url(#dag-arrow-hot); }    /* graph_node.js arrowDefs */
+.dag-arrow { fill: var(--line-strong); } .dag-arrow-hot { fill: var(--warn); }
 
 /* ---- Plugin Lab (dev only, PAI-PLG-014) ---- */
 .dialog.wide.plab-dialog { width: min(1040px, 100%); max-height: calc(100vh - 48px); overflow: auto; }

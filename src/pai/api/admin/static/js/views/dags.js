@@ -2,8 +2,9 @@ import { h, s, clear, debounce } from '../dom.js';
 import { icon } from '../icons.js';
 import { get, post } from '../api.js';
 import { statusChip, btn, busy, toast, confirmDialog, skeletonRows, emptyState, errorState, pageHead, copyButton } from '../ui.js';
-import { fmtDuration, fmtAgo, fmtTime, shortId, truncate } from '../format.js';
+import { fmtDuration, fmtAgo, fmtTime, shortId } from '../format.js';
 import { layoutDag, edgeState, NODE_W, NODE_H } from '../layout.js';
+import { nodeCard, arrowDefs } from '../graph_node.js';
 import { affectsLists } from '../state.js';
 import { windowLabel } from '../history.js';
 import { every } from '../poll.js';
@@ -133,20 +134,19 @@ export async function mount(container, ctx) {
     canvas.querySelector('svg.dag-svg')?.remove(); nodeEls.clear(); edgeEls.clear();
     lay = layoutDag(snap.nodes, snap.edges);
     const svg = s('svg', { class: 'dag-svg', role: 'group', 'aria-label': `DAG with ${snap.nodes.length} nodes` });
+    svg.append(arrowDefs());
     const vp = s('g', { class: 'viewport' });
     const edgeLayer = s('g'); const nodeLayer = s('g');
     for (const e of lay.edges) { const p = s('path', { class: 'edge', d: e.d }); edgeEls.set(`${e.source}>${e.target}`, p); edgeLayer.append(p); }
     for (const n of snap.nodes) {
       const p = lay.positions[n.spec_id];
       const g = s('g', { class: 'node-g pending', transform: `translate(${p.x},${p.y})`, tabindex: '0', role: 'button', 'aria-label': `Node ${n.spec_id}` });
-      const pulse = s('rect', { class: 'node-pulse', x: -2, y: -2, width: NODE_W + 4, height: NODE_H + 4, rx: 14 });
-      const card = s('rect', { class: 'node-card', width: NODE_W, height: NODE_H, rx: 12 });
-      const bar = s('rect', { class: 'node-bar', x: 0, y: 14, width: 4, height: NODE_H - 28, rx: 2 });
-      const titleT = s('text', { class: 'node-title', x: 18, y: 26 }, truncate(n.spec_id, 22));
-      const sub = s('text', { class: 'node-sub', x: 18, y: 44 }, truncate(n.capability || n.task_type, 25));
-      const st = s('text', { class: 'node-status', x: 18, y: 63 }, '');
-      const dur = s('text', { class: 'node-dur', x: NODE_W - 14, y: 63, 'text-anchor': 'end' }, '');
-      g.append(pulse, card, bar, titleT, sub, dur, st);
+      const pulse = s('rect', { class: 'node-pulse', x: -2, y: -2, width: NODE_W + 4, height: NODE_H + 4, rx: 12 });
+      // fitted for the longest status and time a live node shows; both start empty and fill in as the node runs
+      const card = nodeCard({ title: n.spec_id, sub: n.capability || n.task_type, status: 'completed', duration: '00.0 s' });
+      card.status.textContent = ''; card.dur.textContent = '';
+      const st = card.status; const dur = card.dur;
+      g.append(pulse, ...card.parts);
       g.addEventListener('click', (ev) => { ev.stopPropagation(); selectNode(n.spec_id); });
       g.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); selectNode(n.spec_id); } });
       nodeEls.set(n.spec_id, { g, dur, st });
