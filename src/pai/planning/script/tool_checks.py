@@ -64,6 +64,7 @@ _MOVE = "files.move"
 _MAKE_FOLDER = "files.mkdir"
 _SEND = "transfer.send"
 _LIST = "files.list"
+_DOCUMENTS = "document."
 _DEVICE_LIST = "device.list"
 _CLIPBOARD_WRITE = "clipboard.write"
 _SUMMARIZE = "text.summarize"
@@ -84,6 +85,7 @@ _MEANT_FILE = {_SEND: "path", _DELETE: "path", _COPY: "source", _MOVE: "source"}
 _MAKES_PATH = {WRITE_FILE: "path", CREATE_FILE: "path", _MAKE_FOLDER: "path", _COPY: "dest", _MOVE: "dest"}
 
 _PATH_IN_TEXT = re.compile(r"(?<![\w.~])/[\w./-]+")
+_DEVICE_PATH = re.compile(r"(?:~|/[\w.-]+)/\S")
 _NOT_A_GLOB = re.compile(r"[\^$\\|(]")
 _HAS_WILDCARD = re.compile(r"[*?\[]")
 _MOVE_WORDS = re.compile(r"\b(mov\w+|renam\w+|organi[sz]\w+|sort\w*|tid(?:y|ied|ying)|put|archiv\w+)\b", re.IGNORECASE)
@@ -135,6 +137,8 @@ class _ToolChecker:
             self._check_devices(call)
             if call.capability == _SUMMARIZE and "text" in call.arguments:
                 self._check_not_the_goal(call.node, call.arguments["text"], "this is the user's question and no text")
+            if call.capability.startswith(_DOCUMENTS):
+                self._check_document(call)
             if self._words.looked:
                 self._check_kept_text(call)
             if call.scheduled:
@@ -283,6 +287,42 @@ class _ToolChecker:
             )
         elif source is not None and source == dest:
             self.reading.issue(call.node, f"`{tool}` would put the file where it already is")
+        elif dest is not None and self._is_named_like_a_folder(dest) and self._takes_a_file(call, source):
+            folder = dest.rstrip("/")
+            self.reading.issue(
+                call.node,
+                f"`dest` is the whole path of the new file, and {dest} names a folder: the file would be called "
+                f"{posixpath.basename(folder)}",
+                f'end it with the name of the file: f"{folder}/{{file.name}}"',
+            )
+
+    def _is_named_like_a_folder(self, path: str) -> bool:
+        """"Copy it to /data/backup": a folder, unless the goal says that the file is to be called that."""
+        plain = path.rstrip("/")
+        called = re.search(rf"\b(?:as|called|named)\s+{re.escape(plain)}(?![\w/.-])", self._words.said)
+        return plain in self._catalogue.folders() or (not posixpath.splitext(plain)[1] and called is None)
+
+    def _takes_a_file(self, call: UsedCall, source: str | None) -> bool:
+        """Whether what is copied has a name of its own: a file with an ending, or an entry of a listing."""
+        if source is not None:
+            return bool(posixpath.splitext(source)[1])
+        known = call.values.get("source")
+        return known is not None and any(
+            other.capability == _LIST and other.node in known.calls for other in self.reading.calls
+        )
+
+    def _check_document(self, call: UsedCall) -> None:
+        """``document.read("/data/report.csv")``: those tools only know what was uploaded to PAI."""
+        path = next(
+            (text for name in call.arguments if (text := call.text(name)) is not None and _DEVICE_PATH.match(text)), None
+        )
+        if path is not None:
+            readers = self._catalogue.places("cat")
+            self.reading.issue(
+                call.node,
+                f"{path} is a file on a device, and `{call.name}` only knows files that were uploaded to PAI",
+                f"{readers[0].name if len(readers) == 1 else '<device>'}.cat(path) reads it; split its lines yourself",
+            )
 
     def _check_folder_of_other_device(self, call: UsedCall) -> None:
         """``laptop.cp(path, phone.documents)`` is a copy inside the laptop: nothing would reach the phone."""

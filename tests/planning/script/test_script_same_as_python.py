@@ -91,6 +91,7 @@ FUNCTIONS = [
     "len('abc'), len([1]), len({1: 2}), len(range(4)), len(())",
     "max(1, 3, 2), min([3, 1]), max('abc'), max([1, 2], key=lambda x: -x), max([], default=0), min('b', 'a')",
     "max([{'n': 1}, {'n': 5}], key=lambda d: d['n'])",
+    "max({'a': 1, 'b': 5}, key={'a': 1, 'b': 5}.get), sorted(['bb', 'a'], key='abb'.count)",
     "sum([1, 2.5]), sum([]), sum([1], 10), sum([0.1] * 10), sum([[1], [2]], [])",
     "sorted([3, 1, 2]), sorted('bca', reverse=True), sorted(['b', 'A'], key=str.lower), sorted({2: 0, 1: 0})",
     "sorted([(1, 'b'), (1, 'a'), (0, 'c')], key=lambda p: p[0]), sorted([1, 2, 3], key=lambda x: x % 2, reverse=True)",

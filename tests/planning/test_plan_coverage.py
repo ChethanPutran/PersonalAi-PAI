@@ -68,6 +68,23 @@ from pai.planning.planner import Planner
 from pai.prompts.registry import PromptRegistry
 
 
+@pytest.mark.parametrize(
+    ("goal", "covered"),
+    [
+        ("put the last 3 lines of /var/log/app.log on the server into a new note called Last lines", True),
+        ("write the errors in /var/log/app.log to my note Errors", True),
+        ("save /data/a.txt as a note", True),
+        ("make a note of it and save the page to a file", False),
+        ("read my notes and write them to /tmp/notes.txt", False),
+    ],
+)
+def test_what_goes_into_a_note_needs_no_file(goal: str, covered: bool):
+    """ISS-0529: the path in such a goal is what is read."""
+    issues = coverage_issues(goal, [t("a", "files.read"), t("b", "notes.create")])
+    assert (issues == []) is covered
+    assert coverage_issues(goal, [t("a", "files.read")]), "without a note nothing is kept"
+
+
 class _Decomposer:
     """Returns the scripted task lists in order and records what it was asked."""
 

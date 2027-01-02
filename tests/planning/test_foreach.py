@@ -21,9 +21,10 @@ from pai.planning.foreach import FOREACH_CHILD_KEY, ForeachLimits, capability_pr
 from pai.planning.goal_decomposer import GoalDecomposer
 from pai.planning.models import ForeachSpec, Plan, TaskSpec
 from pai.planning.plan_verifier import PlanVerifier
-from pai.planning.recovery import rename_tasks
+from pai.planning.recovery import failure_class_of, rename_tasks
 from pai.planning.references import RefError, collect_values, contains_reference, find_items, parse_ref
 from pai.planning.taint import TAINTED_INPUTS_KEY
+from pai.tasks.failure import FailureClass
 from pai.tasks.models import Task, TaskResult, TaskType
 
 _S, _I = {"type": "string"}, {"type": "integer"}
@@ -551,6 +552,7 @@ def test_a_fan_out_where_every_item_failed_fails():
     res = go(_plan_specs(), tm)
     assert "heads" in res.failed
     assert _result(res, "heads").error.startswith("foreach_all_failed")
+    assert failure_class_of(_result(res, "heads").to_dict()) is FailureClass.MISSING_DEPENDENCY  # what every item had
 
 
 def test_concurrency_never_exceeds_the_cap():

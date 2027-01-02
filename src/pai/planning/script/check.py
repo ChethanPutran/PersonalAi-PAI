@@ -33,7 +33,7 @@ from pai.planning.script.language import (
     WRITE_METHOD,
     full_name,
 )
-from pai.planning.script.library import LIBRARY, METHODS
+from pai.planning.script.library import KEY_PARAMETER, LIBRARY, METHODS
 from pai.planning.script.models import ScriptIssue, ScriptLimits, ToolNames
 from pai.planning.script.program import (
     EFFECTS,
@@ -57,6 +57,8 @@ _LOOKS_LIKE_CODE = re.compile(
 )
 _COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 _KNOWN_METHODS = frozenset(name for table in METHODS.values() for name in table) | READ_METHODS | {WRITE_METHOD}
+#: Methods of a value that people hand to ``key=`` without calling them.
+_METHODS_AS_KEY = frozenset({"get", "count", "index"})
 _CALL_FIRST = "call it on a line before, keep the result in a variable and use that"
 
 
@@ -119,7 +121,23 @@ def _parse(text: str, limits: ScriptLimits) -> ast.Module:
             hint="write the whole script, or say with print why it cannot be done",
         )
     _check_size(tree, limits)
+    _spell_out_keys(tree)
     return tree
+
+
+def _spell_out_keys(tree: ast.Module) -> None:
+    """``max(sizes, key=sizes.get)`` is read as ``key=lambda entry: sizes.get(entry)``: a method is no value here."""
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.keyword) and node.arg == KEY_PARAMETER and isinstance(node.value, ast.Attribute)):
+            continue
+        method = node.value
+        if method.attr in _METHODS_AS_KEY:
+            used = {part.id for part in ast.walk(method) if isinstance(part, ast.Name)}
+            name = next(one for one in ("entry", "one_entry") if one not in used or one == "one_entry")
+            call = ast.Call(func=method, args=[ast.Name(id=name, ctx=ast.Load())], keywords=[])
+            arguments = ast.arguments(posonlyargs=[], args=[ast.arg(arg=name)], kwonlyargs=[], kw_defaults=[], defaults=[])
+            node.value = ast.copy_location(ast.Lambda(args=arguments, body=call), method)
+            ast.fix_missing_locations(node.value)
 
 
 def _check_size(tree: ast.Module, limits: ScriptLimits) -> None:
