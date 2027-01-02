@@ -131,6 +131,36 @@ async def test_other_text_types_can_be_indexed(world):
     assert [d["status"] for d in out["documents"]] == ["indexed", "indexed"]
 
 
+@pytest.mark.asyncio
+async def test_all_documents_are_indexed_in_steps_and_the_rest_is_told(world):
+    """It took the first 20 and said "Indexed" (ISS-0548)."""
+    _up, caps, _, _ = world
+    for number in range(23):
+        await run(caps, "document.create", name=f"d{number}.txt", content="tea")
+    first = await run(caps, "document.index", all=True)
+    assert (first["indexed"], first["total"], first["truncated"]) == (20, 23, True)
+    assert first["message"].startswith("3 more documents are still waiting")
+    rest = await run(caps, "document.index", all=True)
+    assert (rest["indexed"], rest["truncated"]) == (3, False) and rest["message"].startswith("Indexed.")
+
+
+@pytest.mark.asyncio
+async def test_a_part_of_a_document_says_so(world):
+    _up, caps, _, _ = world
+    await run(caps, "document.create", name="long.txt", content="tea " * 5_000)
+    await run(caps, "document.create", name="t.csv", columns=["a"], rows=[[str(n)] for n in range(60)])
+    assert (await run(caps, "document.read", name="long.txt"))["truncated"] is True
+    assert (await run(caps, "document.read", name="long.txt", offset=19_990))["truncated"] is False
+    assert (await run(caps, "document.read", name="long.txt", structure=True))["truncated"] is True
+    assert (await run(caps, "document.read", name="t.csv"))["truncated"] is True
+    assert (await run(caps, "document.read", name="t.csv", max_rows=60))["truncated"] is False
+    assert (await run(caps, "document.extract_tables", name="t.csv", max_rows=10))["truncated"] is True
+    rows = await run(caps, "document.query_table", name="t.csv")
+    assert rows["truncated"] is True and len(rows["rows"]) == 50
+    count = await run(caps, "document.query_table", name="t.csv", aggregate=[{"fn": "count"}])
+    assert count["truncated"] is False
+
+
 # ---- structure -------------------------------------------------------------------------------------------------------
 
 TEXT = "Intro line\n\n# Alpha\n\nA body.\n\n## Beta\n\nB body.\n\n```\n# not a heading\n```\n\n# Gamma\n\nC body."

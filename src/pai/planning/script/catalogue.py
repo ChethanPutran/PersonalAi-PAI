@@ -383,6 +383,12 @@ def _schema_of(entry: Mapping[str, Any]) -> tuple[Mapping[str, Any], Sequence[st
     return schema.get("properties") or {}, schema.get("required") or ()
 
 
+def _largest_limit(properties: Mapping[str, Any]) -> int:  # Any: a JSON schema
+    """The largest ``limit`` a capability takes, 0 when it has none or does not say."""
+    most = (properties.get("limit") or {}).get("maximum")
+    return most if isinstance(most, int) else 0
+
+
 def _from_row(row: ShellTool, entry: Mapping[str, Any]) -> ScriptTool:
     properties, _required = _schema_of(entry)
     return ScriptTool(
@@ -390,7 +396,7 @@ def _from_row(row: ShellTool, entry: Mapping[str, Any]) -> ScriptTool:
         capability=row.capability,
         parameters=tuple(_row_parameter(parameter, properties) for parameter in row.parameters),
         fixed=row.fixed,
-        view=row.view,
+        view=row.view.model_copy(update={"largest_limit": _largest_limit(properties)}),
         result=_row_result(row, entry.get("output")),
         device_parameter=row.device_parameter,
         always_shown=True,
@@ -474,7 +480,7 @@ def _from_entry(name: str, capability: str, entry: Mapping[str, Any]) -> ScriptT
             for part in order
             if part.isidentifier()
         ),
-        view=ResultView(kind=ViewKind.RECORD),
+        view=ResultView(kind=ViewKind.RECORD, largest_limit=_largest_limit(properties)),
         result=output,
         hint=description[:_MAX_DESCRIPTION_CHARS].rstrip(".;:"),
         doing=description[:_MAX_DESCRIPTION_CHARS].rstrip(".;:"),

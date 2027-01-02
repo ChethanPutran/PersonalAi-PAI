@@ -15,7 +15,7 @@ from urllib.parse import quote
 import httpx2
 from mcp.server.mcpserver.exceptions import ToolError
 
-from pai.integrations.servers.signed_in import callers_token
+from pai.integrations.servers.signed_in import Page, callers_token
 
 API = "https://graph.microsoft.com/v1.0"
 TIMEOUT_SECONDS = 25.0
@@ -49,8 +49,13 @@ class GraphApi:
         return await self._send("GET", path, params=params, prefer=prefer)
 
     async def items(self, path: str, *, prefer: str | None = None, **params: Any) -> list[dict[str, Any]]:
-        """The first page of a list."""
-        return parts(await self.get(path, prefer=prefer, **params), "value")
+        """The first page of a list, of which it is enough."""
+        return (await self.page(path, prefer=prefer, **params)).items
+
+    async def page(self, path: str, *, prefer: str | None = None, **params: Any) -> Page:
+        """The first page of a list, and whether there are more."""
+        found = await self.get(path, prefer=prefer, **params)
+        return Page(parts(found, "value"), has_more=bool(found.get("@odata.nextLink")))
 
     async def post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
         """Create or do something; empty when Microsoft answers with nothing."""

@@ -7,11 +7,15 @@ from typing import Any, Protocol
 
 from pydantic import ValidationError
 
+from pai.common.extent import COUNTED, counted
 from pai.common.ref_match import AmbiguousRef, resolve_ref
 from pai.files.placer import PathPlacementError
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 from pai.watch.models import LogTarget, ProcessTarget, WatchSpec
 from pai.watch.service import WatchService
+
+#: Finished watches ``watch.status`` tells about when none is active.
+_LATEST = 3
 
 
 class _HasDevices(Protocol):
@@ -107,10 +111,11 @@ def build_watch_capabilities(service: WatchService) -> list[BuiltinCapability]:
                 return service.get(user_id, _wid(user_id, wid))
             except KeyError as exc:
                 raise ValueError(str(exc)) from exc
-        rows = service.list(user_id, active_only=True) or service.list(user_id)[:3]
+        active, every = service.list(user_id, active_only=True), service.list(user_id)
+        rows = active or every[:_LATEST]
         if not rows:
-            return {"watches": [], "summary": "You are not watching anything."}
-        return {"watches": rows, "summary": " | ".join(r["summary"] for r in rows)}
+            return {**counted(0, 0), "watches": [], "summary": "You are not watching anything."}
+        return {**counted(len(rows), len(active or every)), "watches": rows, "summary": " | ".join(r["summary"] for r in rows)}
 
     async def _stop(params: dict[str, Any], *, user_id: str, **_: Any) -> dict[str, Any]:
         try:
@@ -229,7 +234,7 @@ def build_watch_capabilities(service: WatchService) -> list[BuiltinCapability]:
                 "watch_id it reports all active watches."
             ),
             parameters={"type": "object", "properties": watch_id},
-            output={**_view, "properties": {**_view["properties"], "watches": {"type": "array", "items": _view}}},
+            output={**_view, "properties": {**_view["properties"], **COUNTED, "watches": {"type": "array", "items": _view}}},
             handler=_status,
         ),
         BuiltinCapability(

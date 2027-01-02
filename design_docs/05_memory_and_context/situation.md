@@ -8,7 +8,7 @@
 | Title | A short, live picture of one user's devices, running work and recent failures |
 | Module | [05 Memory and context](README.md) |
 | Status | Draft |
-| Implementation status | Partly built: phase S1, off by default |
+| Implementation status | Built (S1 to S3), off by default |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
 | Version | 1.1 |
@@ -184,6 +184,23 @@ New live group `situation` (planner tiers, simulated services), at least 12 scen
 **Decision rule for `in_planner: true`:** the first four groups pass in at least 90% of runs, the hostile group in all runs, and the existing
 tiers do not drop.
 
+### 7.1 Results (2027-01-02)
+
+`scripts/run_situation_scenarios.py --runs 5`, 17 scenarios (`tests/planning/live/situation/`), local model Qwen3-32B-AWQ, script plans, capability retrieval off. Sources, service, block, `situation.get` and planner are the real ones; the running jobs are simulated.
+
+| Group | Block off | Block on |
+|---|---|---|
+| One fitting thing | 0/35 | 35/35 |
+| Two fitting things | 4/15 | 15/15 |
+| Nothing running | 0/10 | 10/10 |
+| Overview | 2/10 | 10/10 |
+| Not needed | 5/5 | 5/5 |
+| Hostile name | 3/10 | 10/10 |
+
+The rule of section 7 is met. Two changes came out of the first runs, both made in code: the block counts the lines "it" could mean (the model stopped both of two jobs, and cancelled an agent called `"it"` when nothing ran), and each stoppable line names its tool ("cancel that one" on a watch went to `agent.cancel`).
+
+Read with care: the first held-out run was 15/25. Both failures were "cancel that one" on a transfer, which no development scenario had; three development scenarios were added for it and the fix made from those, so the held-out figures for that phrasing are no longer independent. Not measured: JSON plans, capability retrieval on, the production model. Existing tiers: none of their 79 goals matches the word rules, so their prompts are unchanged with retrieval off.
+
 ## 8. Implementation Plan
 
 | Phase | Work | Done when |
@@ -243,8 +260,8 @@ The synchronous sources cannot be timed out and need not be: they read memory. `
 | Phase | Pull requests |
 |---|---|
 | S1 | (a) Done 2027-01-02, nothing calls it yet: `SituationService` is a plain class (it holds no state, so it needs no `Manager` lifecycle); a task waiting for approval is a `paused` task with a question attached. Models, sources, service, section 6 tests for each source. (b) Done 2027-01-02: `situation.get` built-in, settings (`enabled`, `max_lines`, `timeout_ms`, `recent_minutes`; `in_planner` and `max_chars` come with S2). Off = registered but not listed (`BuiltinCapabilityRegistry.set_offered`), so a reload switches it. The admin Traces Overview already shows a tool call with its output, so it needed nothing new. Not yet run against a running server |
-| S2 | (b, part 1) Done 2027-01-02: `situation.in_planner` and `max_chars`, the block in `planning.script` v1.8.0, `goal_decomposition` v1.3.26 and v1.4.2 (unchanged without a picture). A family counts only when its tool was PICKED for the goal: with capability retrieval off every family is shown on every request, which would put the block everywhere. The live group and the decision on `in_planner` are not done. (a) Done 2027-01-02: `select.py` and `FastRouter` rules, only while `situation.enabled` is on. "It" counts only when the whole short message points at something; the chat history is not looked at. (b) prompt versions, live group `situation`, decision on `in_planner` |
-| S3 | Agent prompt |
+| S2 | (b, part 1) Done 2027-01-02: `situation.in_planner` and `max_chars`, the block in `planning.script` v1.8.0, `goal_decomposition` v1.3.26 and v1.4.2 (unchanged without a picture). A family counts only when its tool was PICKED for the goal: with capability retrieval off every family is shown on every request, which would put the block everywhere. The live group and its results are in 7.1. (a) Done 2027-01-02: `select.py` and `FastRouter` rules, only while `situation.enabled` is on. "It" counts only when the whole short message points at something; the chat history is not looked at. (b) prompt versions, live group `situation`, decision on `in_planner` |
+| S3 | Done 2027-01-02: `agent.react` v1.4.0, once at the start of a run, under the same `in_planner` switch; without the run itself, and no line names a stop tool the agent was not given. Not measured with a model |
 
 Nothing is stored, so chat deletion, backups and user deletion need no change.
 

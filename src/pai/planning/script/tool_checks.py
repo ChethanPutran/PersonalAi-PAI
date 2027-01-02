@@ -17,7 +17,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from pai.files import DeviceFolders
 from pai.planning.artifacts import is_path_like_param
-from pai.planning.goal_decomposer import CONTENT_PARAMETERS, literal_parameter_problem, unnamed_targets
+from pai.planning.goal_decomposer import literal_parameter_problem, unnamed_targets
+from pai.planning.large_values import CONTENT_PARAMETERS
 from pai.planning.models import TaskSpec
 from pai.planning.places import is_only_a_place
 from pai.planning.script.catalogue import ScriptCatalogue, ScriptParameter

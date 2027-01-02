@@ -10,7 +10,8 @@ fixed words, numbers and times, never a log line, a goal, a parameter, an output
 - `service.py`: `SituationService.snapshot`: runs the sources under one timeout, sorts and cuts.
 - `select.py`: which parts a request needs, from its words. While the picture is on, "stop it" and "is anything wrong?"
   are planned, never answered as small talk.
-- `block.py`: the RUNNING NOW block of both planner prompts, while `situation.in_planner` is on too.
+- `block.py`: the RUNNING NOW block of both planner prompts and of an agent run (once, at its start, never the run
+  itself), while `situation.in_planner` is on too.
 - `plugin.py`, `handlers.py`: the `situation.get` step. Settings: `situation:` (reload group `situation`).
 
 Tests: `.venv/bin/python -m pytest tests/situation -q`.

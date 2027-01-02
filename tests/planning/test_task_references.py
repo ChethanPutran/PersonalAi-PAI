@@ -9,12 +9,12 @@ import pytest
 from pai.orchestration.execution_context import ExecutionContext
 from pai.planning.dag_scheduler import DAGScheduler
 from pai.planning.goal_decomposer import GoalDecomposer
+from pai.planning.large_values import MAX_INLINE_BYTES, MAX_KEPT_BYTES
 from pai.planning.models import Plan, TaskSpec
 from pai.planning.plan_verifier import PlanVerifier
 from pai.planning.references import (
     EMPTY_LIST_CODE,
     EXPECTED_TYPES_KEY,
-    MAX_INLINE_BYTES,
     MAX_REFS_PER_TASK,
     RefError,
     TaskRef,
@@ -159,6 +159,21 @@ def test_resolve_refuses_what_cannot_be_passed(outputs, code):
     with pytest.raises(RefError) as e:
         resolve_parameters({"content": ref("t1")}, outputs)
     assert e.value.code == code
+
+
+def test_a_text_for_a_file_may_be_longer():
+    """It is kept apart from its task (PAI-ORCH-047, step 3); any other value is still bounded."""
+    text = "x" * (MAX_INLINE_BYTES + 1)
+    resolved, _ = resolve_parameters({"content": ref("t1")}, {"t1": text}, capability="files.write")
+    assert resolved["content"] == text
+    for name, capability, size in (
+        ("content", "clipboard.write", MAX_INLINE_BYTES + 1),
+        ("path", "files.write", MAX_INLINE_BYTES + 1),
+        ("content", "files.write", MAX_KEPT_BYTES + 1),
+    ):
+        with pytest.raises(RefError) as e:
+            resolve_parameters({name: ref("t1")}, {"t1": "x" * size}, capability=capability)
+        assert e.value.code == "reference_too_large"
 
 
 def test_resolve_checks_the_declared_type_and_converts_nothing():

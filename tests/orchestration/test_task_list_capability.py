@@ -14,7 +14,7 @@ class _Manager:
     def __init__(self):
         self.seen = None
 
-    async def list(self, *, user_id, status, limit):
+    async def list(self, *, user_id, status):
         self.seen = status
         return [
             SimpleNamespace(

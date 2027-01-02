@@ -14,8 +14,8 @@ from typing import Protocol
 
 from pai.planning.models import TaskSpec
 from pai.planning.schedule_checks import SCHEDULE_CAPABILITY_ID
-from pai.planning.script.host import is_cut
 from pai.planning.script.models import Printed, ScriptFailure
+from pai.planning.script.parts import got_a_part
 from pai.planning.script.prepared import StepOutcome
 from pai.planning.script.runner import ScriptRunner
 from pai.planning.script.shell_names import KEEP_FILE
@@ -23,8 +23,6 @@ from pai_trace.tracer import get_tracer
 
 #: A longer text is raw material for the reply.
 MAX_SAID_CHARS = 4_000
-#: With one of these a step returns a part because the script asked for one.
-_ASKED_FOR_A_PART = frozenset({"limit", "head", "tail", "top"})
 
 _DOCUMENTS = re.compile(r"\bdocuments\b", re.IGNORECASE)
 _SAYS_A_PLACE = re.compile(r"/\w|\b(?:server|laptop|desktop|phone|tablet|computer|device|folder|directory)\b", re.IGNORECASE)
@@ -133,8 +131,7 @@ def _waits_for_approval(outcomes: Mapping[str, StepOutcome]) -> bool:
 def _is_partial(script: ScriptRunner, tasks: Iterable[TaskSpec], outcomes: Mapping[str, StepOutcome]) -> bool:
     """Whether a tool stopped before the end without having been told to: a count of its result would be wrong."""
     return any(
-        is_cut(script.view_of(task.id), output)
+        got_a_part(task.parameters, script.view_of(task.id), outcomes[task.id].outputs())
         for task in tasks
-        if task.id in outcomes and not _ASKED_FOR_A_PART & task.parameters.keys()
-        for output in outcomes[task.id].outputs()
+        if task.id in outcomes
     )

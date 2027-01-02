@@ -7,11 +7,13 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
+from pai.common.extent import COUNTED, MAY_BE_PART, TRUNCATED, full_page
 from pai.documents.service import DocumentService
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 
 _S = {"type": "string"}
 _FILE = {"type": "object", "properties": {"file": _S}, "additionalProperties": True}
+_READ = {**_FILE, "properties": {**MAY_BE_PART, "file": _S}}
 # `size` is left untyped on purpose: the provider's detail overrides it (an image reports "1024x1024")
 _SAVED = {
     "type": "object",
@@ -24,6 +26,7 @@ OUTPUTS: dict[str, dict[str, Any]] = {
     "document.search": {
         "type": "object",
         "properties": {
+            **MAY_BE_PART,
             "message": _S,
             "results": {
                 "type": "array",
@@ -34,8 +37,7 @@ OUTPUTS: dict[str, dict[str, Any]] = {
     "document.list": {
         "type": "object",
         "properties": {
-            "total": {"type": "integer"},
-            "truncated": {"type": "boolean"},
+            **COUNTED,
             "documents": {
                 "type": "array",
                 "items": {
@@ -56,19 +58,19 @@ OUTPUTS: dict[str, dict[str, Any]] = {
         "type": "object",
         "properties": {"id": _S, "name": _S, "type": _S, "kind": _S, "size": {"type": "integer"}, "note": _S},
     },
-    "document.read": _FILE,
-    "document.parse": {**_FILE, "properties": {"file": _S, "preview_only": {"type": "boolean"}}},
-    "document.extract_tables": {"type": "object", "properties": {"file": _S, "tables": {"type": "array"}}},
-    "document.query_table": _FILE,
+    "document.read": _READ,
+    "document.parse": {**_FILE, "properties": {**MAY_BE_PART, "file": _S, "preview_only": {"type": "boolean"}}},
+    "document.extract_tables": {"type": "object", "properties": {**MAY_BE_PART, "file": _S, "tables": {"type": "array"}}},
+    "document.query_table": _READ,
     "document.write": {
         "type": "object",
         "properties": {"file": _S, "id": _S, "note": _S},
         "additionalProperties": True,
     },
-    "document.summarize": _FILE,
+    "document.summarize": {**_FILE, "properties": {**MAY_BE_PART, "file": _S, "text": _S}},
     "document.index": {
         "type": "object",
-        "properties": {"message": _S, "documents": {"type": "array"}},
+        "properties": {**COUNTED, "message": _S, "documents": {"type": "array"}},
         "additionalProperties": True,
     },
     "document.unindex": {
@@ -79,6 +81,7 @@ OUTPUTS: dict[str, dict[str, Any]] = {
     "document.ask": {
         "type": "object",
         "properties": {
+            **MAY_BE_PART,
             "answer": _S,
             "message": _S,
             "note": _S,
@@ -127,6 +130,7 @@ def build_document_capabilities(
         )
         if not results:
             return {
+                TRUNCATED: False,
                 "results": [],
                 "message": (
                     "Nothing found in the indexed documents. Indexing may be off: it is switched on per device in the "
@@ -134,6 +138,7 @@ def build_document_capabilities(
                 ),
             }
         return {
+            **full_page(len(results), limit),
             "results": [
                 {"file": r["path"], "page": r["page"], "device_id": r["device_id"], "excerpt": r["text"][:1200]}
                 for r in results

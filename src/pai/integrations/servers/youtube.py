@@ -18,7 +18,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from starlette.applications import Starlette
 
-from pai.integrations.servers.signed_in import as_app, callers_token, signed_in_server
+from pai.integrations.servers.signed_in import Page, as_app, callers_token, signed_in_server
 
 HOST = "youtube.pai.invalid"
 ORIGIN = f"https://{HOST}"
@@ -45,10 +45,17 @@ class YouTubeApi:
         self._transport = transport  # tests answer without a network
 
     async def get(self, resource: str, part: str, **params: Any) -> list[dict[str, Any]]:
-        """The items of a list call."""
+        """The items of a list call, of which the first page is enough."""
+        return (await self.page(resource, part, **params)).items
+
+    async def page(self, resource: str, part: str, **params: Any) -> Page:
+        """The first page of a list call, and whether there are more."""
         found = await self._send("GET", resource, {"part": part, **params}, None)
         items = found.get("items")
-        return [item for item in items if isinstance(item, dict)] if isinstance(items, list) else []
+        return Page(
+            [item for item in items if isinstance(item, dict)] if isinstance(items, list) else [],
+            has_more=bool(found.get("nextPageToken")),
+        )
 
     async def add(self, resource: str, body: dict[str, Any]) -> dict[str, Any]:
         """Create something; every part of ``body`` is sent and returned."""
@@ -137,9 +144,9 @@ def build_server(api: YouTubeApi) -> MCPServer:
     @server.tool()
     async def search(query: str, limit: int = 10, newest_first: bool = False) -> dict[str, Any]:
         order = "date" if newest_first else "relevance"
-        items = await api.get("search", "snippet", q=query, type="video", order=order, maxResults=_count(limit))
+        page = await api.page("search", "snippet", q=query, type="video", order=order, maxResults=_count(limit))
         videos = []
-        for item in items:
+        for item in page.items:
             about, video = _part(item, "snippet"), str(_part(item, "id").get("videoId"))
             videos.append(
                 {
@@ -151,7 +158,7 @@ def build_server(api: YouTubeApi) -> MCPServer:
                     "url": _watch(video),
                 }
             )
-        return {"videos": videos}
+        return {"truncated": page.has_more, "videos": videos}
 
     @server.tool()
     async def get_video(video_id: str) -> dict[str, Any]:
@@ -174,8 +181,8 @@ def build_server(api: YouTubeApi) -> MCPServer:
 
     @server.tool()
     async def list_my_playlists(limit: int = 25) -> dict[str, Any]:
-        items = await api.get("playlists", "snippet,contentDetails,status", mine="true", maxResults=_count(limit))
-        return {"playlists": [_playlist(item) for item in items]}
+        page = await api.page("playlists", "snippet,contentDetails,status", mine="true", maxResults=_count(limit))
+        return {"truncated": page.has_more, "playlists": [_playlist(item) for item in page.items]}
 
     @server.tool()
     async def get_playlist(playlist_id: str) -> dict[str, Any]:
@@ -187,25 +194,25 @@ def build_server(api: YouTubeApi) -> MCPServer:
     @server.tool()
     async def list_playlist_items(playlist_id: str, limit: int = 25) -> dict[str, Any]:
         wanted = _playlist_id(playlist_id)
-        items = await api.get("playlistItems", "snippet", playlistId=wanted, maxResults=_count(limit))
+        page = await api.page("playlistItems", "snippet", playlistId=wanted, maxResults=_count(limit))
         videos = []
-        for item in items:
+        for item in page.items:
             about = _part(item, "snippet")
             video = str(_part(about, "resourceId").get("videoId"))
             channel = about.get("videoOwnerChannelTitle")
             videos.append({"video_id": video, "title": about.get("title"), "channel": channel, "url": _watch(video)})
-        return {"videos": videos}
+        return {"truncated": page.has_more, "videos": videos}
 
     @server.tool()
     async def list_subscriptions(limit: int = 25) -> dict[str, Any]:
-        items = await api.get("subscriptions", "snippet", mine="true", order="alphabetical", maxResults=_count(limit))
+        page = await api.page("subscriptions", "snippet", mine="true", order="alphabetical", maxResults=_count(limit))
         channels = []
-        for item in items:
+        for item in page.items:
             about = _part(item, "snippet")
             channel = _part(about, "resourceId").get("channelId")
             url = f"https://www.youtube.com/channel/{channel}"
             channels.append({"channel_id": channel, "title": about.get("title"), "url": url})
-        return {"channels": channels}
+        return {"truncated": page.has_more, "channels": channels}
 
     @server.tool()
     async def create_playlist(title: str, description: str = "") -> dict[str, Any]:

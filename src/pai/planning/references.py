@@ -24,6 +24,7 @@ from enum import StrEnum
 from typing import Any
 
 from pai.orchestration.builtin_metadata import literal_parameters
+from pai.planning.large_values import largest_value
 from pai.security.consent.binding import BOUND_PARAMETERS
 from pai.tasks.values import ValueKind, describe_output
 from pai_trace.sensitive import referenced_parameters
@@ -38,12 +39,11 @@ COMPUTED_KEY = "$computed"
 FANOUT_RESULTS_KEY = "results"
 #: The value a `collect` slot holds for an item that failed or has no value at the path: the gap stays visible.
 GAP_KEY = "_error"
-#: Of one step. Each value is bounded (MAX_INLINE_BYTES) and taints the step on its own, so this only bounds the work.
+#: Of one step. Each value is bounded (large_values) and taints the step on its own, so this only bounds the work.
 MAX_REFS_PER_TASK = 12
 MAX_POINTER_LEN = 200
 _BOTH_COORDINATES = re.compile(r"/lat(?:itude)?\s*,\s*(?:lng:|lon:)?\s*/?(?:lng|lon|longitude)")
 _REF_INSIDE_TEXT = re.compile(r'\$ref(?:\s*\(\s*"?[\w-]+|"?\s*:\s*\{\s*"?task"?\s*:)')
-MAX_INLINE_BYTES = 64 * 1024
 
 #: Control-plane capabilities: what they do is decided by their parameters, so those must be literals the user can see.
 NO_REF_FAMILIES = ("shell.", "input.", "keyboard.", "computer.", "transfer.", "agent.", "chat.", "schedule.", "watch.")
@@ -379,13 +379,14 @@ def resolve_parameters(
     *,
     expected_types: Mapping[str, str] | None = None,
     fanouts: Collection[str] = (),
+    capability: str | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Replace each reference with the value it points to.
 
     `outputs` maps a completed task's SPEC id to its output. Returns (resolved parameters, input records). The records
     say where each value came from and describe it (kind, size, sha256); they never contain the value.
     `fanouts`: the spec ids of fan-out steps (`foreach`); a reference to one must name an aggregator, and only a
-    reference to one may.
+    reference to one may. `capability` decides how large a value may be (`large_values`).
     Raises RefError on anything that is missing, unsupported, too large or of the wrong type.
     """
     refs = find_refs(parameters)
@@ -409,10 +410,10 @@ def resolve_parameters(
                 "reference_kind_unsupported",
                 f"{param!r} from {ref.task!r} is a {desc.kind.value}; only text, json, numbers, booleans and lists can be passed between tasks",
             )
-        if desc.size_bytes > MAX_INLINE_BYTES:
+        if desc.size_bytes > (limit := largest_value(capability, param)):
             raise RefError(
                 "reference_too_large",
-                f"{param!r} from {ref.task!r} is {desc.size_bytes} bytes (limit {MAX_INLINE_BYTES})",
+                f"{param!r} from {ref.task!r} is {desc.size_bytes} bytes (limit {limit})",
             )
         want = (expected_types or {}).get(param)
         if want in _SCHEMA_TYPES and not _SCHEMA_TYPES[want](value):

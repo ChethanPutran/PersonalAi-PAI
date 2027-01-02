@@ -73,6 +73,7 @@ from pai.planning.device_hint import (
 from pai.planning.did_you_mean import NO_SUCH_TOOL_ADVICE, did_you_mean
 from pai.planning.false_refusal import chosen_for_request, refusal_feedback
 from pai.planning.foreach import ForeachLimits, expected_item_types, plan_foreach
+from pai.planning.large_values import CONTENT_PARAMETERS
 from pai.planning.models import TaskSpec
 from pai.planning.nested_fields import has_fields, unknown_field_problem
 from pai.planning.output_shapes import describe_shape, output_reference_problem
@@ -366,21 +367,12 @@ def _target_named(
     return False
 
 
-# Text a plan writes into a file. It must come from a task's output (a reference), from words the user or the
-# conversation actually contain, or be something the user asked to be composed ("write a poem into poem.txt"). Anything
-# else is the model making up what the file says: trace 034f5ea2 saved "I have generated a summary" in place of the
-# summary that an earlier request produced. The plan becomes a question instead.
-# Every capability that keeps text the user will later read back as their OWN data (a file, a note, a document), so
-# invented text there is worse than in a reply: it looks like something a step found (live tiers: a note "of the links
-# the search found" written at plan time, before any search ran).
-CONTENT_PARAMETERS = {
-    "files.write": "content",
-    "artifact.create": "content",
-    "notes.create": "body",
-    "notes.update": "body",
-    "document.create": "content",
-    "document.write": "content",
-}
+# Text a plan writes into a file (CONTENT_PARAMETERS). It must come from a task's output (a reference), from words the
+# user or the conversation actually contain, or be something the user asked to be composed ("write a poem into poem.txt").
+# Anything else is the model making up what the file says: trace 034f5ea2 saved "I have generated a summary" in place of
+# the summary that an earlier request produced. The plan becomes a question instead. It holds for every capability that
+# keeps text the user will later read back as their OWN data, so invented text there is worse than in a reply (live tiers:
+# a note "of the links the search found" written at plan time, before any search ran).
 # The correction note when such text should have come from an earlier step: one re-plan with it, then a question.
 INVENTED_RESULT_TEXT = "writes text that an earlier step is meant to produce"
 _COMPOSE_WORDING = re.compile(r"\b(write|compose|draft|generate|create|make|type|put|add|list|note|jot)\b", re.I)

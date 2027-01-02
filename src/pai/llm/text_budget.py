@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import statistics
 import threading
+import time
 from collections import deque
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Protocol, runtime_checkable
 
@@ -18,8 +21,8 @@ from pai.common.enums.llm import LLMRouteName
 DEFAULT_TEXT_CHARS = 30_000
 #: However slow a model is, it gets this much: less would make a summary worthless.
 MIN_TEXT_CHARS = 8_000
-#: However fast it is, one call gets no more: the text travels as a value between two steps.
-MAX_TEXT_CHARS = 60_000
+#: However fast it is, one call gets no more. About as much as a step may hand on (``planning.large_values``).
+MAX_TEXT_CHARS = 250_000
 #: Logs and code have about two characters per token, prose about four.
 CHARS_PER_TOKEN = 2
 #: Instructions, the answer and the safety margin, in tokens.
@@ -43,11 +46,41 @@ def text_limit_of(llm: object, route: LLMRouteName) -> int:
 
 
 @dataclass
+class _Call:
+    alone: bool
+
+
+@dataclass
 class ReadingPace:
     """Characters per second of each model over its latest long prompts, the time for the answer included."""
 
     _seen: dict[tuple[str, str], deque[float]] = field(default_factory=dict)
+    _running: dict[tuple[str, str], list[_Call]] = field(default_factory=dict, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    @contextmanager
+    def measured(self, provider: str, model: str, chars: int) -> Iterator[None]:
+        """Note how long the call inside takes, if it works.
+
+        Not when it shares the model with another long one: the parts of a long text are read side by side, each then
+        takes longer, and the next text would get smaller parts for it."""
+        if chars < _MEASURED_FROM_CHARS:
+            yield
+            return
+        with self._lock:
+            running = self._running.setdefault((provider, model), [])
+            call = _Call(alone=not running)
+            for other in running:
+                other.alone = False
+            running.append(call)
+        started = time.perf_counter()
+        try:
+            yield
+        finally:
+            with self._lock:
+                running.remove(call)
+        if call.alone:
+            self.record(provider, model, chars, time.perf_counter() - started)
 
     def record(self, provider: str, model: str, chars: int, seconds: float) -> None:
         """Note one call that worked."""

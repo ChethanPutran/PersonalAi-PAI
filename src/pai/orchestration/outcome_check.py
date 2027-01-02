@@ -35,6 +35,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from pai.common.extent import part_of
 from pai.planning.recovery import REPLAN_NOTE_CAPABILITY, failure_class_of
 from pai.planning.requirements import Requirement, RequirementKind
 from pai.planning.staging import CONTINUE_CAPABILITY_ID
@@ -100,6 +101,7 @@ class RequirementVerdict(BaseModel):
     reason: NotDoneReason | None = None
     failure_class: FailureClass | None = None
     note: str | None = None  # a fact for the reply ("bytes_written = 0", "skipped = 2"); numbers and field names only
+    part: str | None = Field(default=None, description="What a result that is not everything holds: '20 of 134'")
     steps: list[str] = Field(default_factory=list)
     by: CheckedBy = CheckedBy.CODE
 
@@ -115,8 +117,8 @@ class OutcomeReport(BaseModel):
 
     @property
     def needs_report(self) -> bool:
-        """Something the reply must say plainly: a requirement not done, or one that ran and found nothing."""
-        return any(v.verdict in (Verdict.NOT_DONE, Verdict.DONE_EMPTY) for v in self.verdicts)
+        """Something the reply must say plainly: not done, nothing found, or only a part of what there is."""
+        return any(v.verdict in (Verdict.NOT_DONE, Verdict.DONE_EMPTY) or v.part for v in self.verdicts)
 
     def not_done(self) -> list[RequirementVerdict]:
         """The requirements that were not met."""
@@ -268,6 +270,7 @@ def judge_step(entry: Mapping[str, Any], contract: OutputContract | None) -> Req
         reason: NotDoneReason | None = None,
         cls: FailureClass | None = None,
         note: str | None = None,
+        part: str | None = None,
     ) -> RequirementVerdict:
         return RequirementVerdict(
             requirement=label,
@@ -277,6 +280,7 @@ def judge_step(entry: Mapping[str, Any], contract: OutputContract | None) -> Req
             reason=reason,
             failure_class=cls,
             note=note,
+            part=part,
             steps=[label],
         )
 
@@ -294,19 +298,21 @@ def judge_step(entry: Mapping[str, Any], contract: OutputContract | None) -> Req
         return verdict(Verdict.NOT_DONE, NotDoneReason.REPORTED_FAILURE)
     schema = contract.output if contract is not None else None
     inner = _inner(output)
+    extent = part_of(inner)
+    part = extent.words() if extent is not None else None
     if kind is RequirementKind.CHANGE:
         value, why, note = _judge_change(schema, inner)
-        return verdict(value, why, note=note)
+        return verdict(value, why, note=note, part=part)
     read_value, read_note = _judge_read(schema, inner)
     if kind is RequirementKind.FIND and read_value is Verdict.UNCHECKED and schema is not None:
         # data.select is code, not a model or a device: a non-empty selection is exactly what was asked for
         read_value = Verdict.DONE
-    return verdict(read_value, note=read_note)
+    return verdict(read_value, note=read_note, part=part)
 
 
 def _combine(requirement: Requirement, step_verdicts: list[RequirementVerdict]) -> RequirementVerdict:
     """A requirement covered by several steps: any not done wins, then nothing found, then all done."""
-    base = {
+    base: dict[str, Any] = {
         "requirement": requirement.id,
         "kind": requirement.kind,
         "text": requirement.text,
@@ -324,6 +330,7 @@ def _combine(requirement: Requirement, step_verdicts: list[RequirementVerdict]) 
                 **base, verdict=v.verdict, reason=v.reason, failure_class=v.failure_class, note=v.note
             )
     notes = "; ".join(v.note for v in step_verdicts if v.note) or None
+    base["part"] = "; ".join(v.part for v in step_verdicts if v.part) or None
     if any(v.verdict is Verdict.DONE_EMPTY for v in step_verdicts):
         return RequirementVerdict(**base, verdict=Verdict.DONE_EMPTY, note=notes)
     if all(v.verdict is Verdict.DONE for v in step_verdicts):
@@ -389,8 +396,8 @@ MAX_BLOCK_LINES = 20
 
 
 def render_outcome_block(report: OutcomeReport | None) -> str:
-    """The reply prompt's GOAL CHECK lines: only requirements NOT DONE or with NOTHING FOUND (empty otherwise, so a
-    request where everything was met renders the reply prompt exactly as before). Built only from step ids,
+    """The reply prompt's GOAL CHECK lines: only requirements NOT DONE, with NOTHING FOUND or with ONLY A PART (empty
+    otherwise, so a request where everything was met renders the reply prompt exactly as before). Built only from step ids,
     capability ids, closed reason codes and numbers: nothing a tool, file or page wrote."""
     if report is None or not report.needs_report:
         return ""
@@ -405,6 +412,8 @@ def render_outcome_block(report: OutcomeReport | None) -> str:
             lines.append(f"- {v.requirement} {v.text}: NOT DONE: {why}")
         elif v.verdict is Verdict.DONE_EMPTY:
             lines.append(f"- {v.requirement} {v.text}: NOTHING FOUND: it ran and found nothing")
+        elif v.part:
+            lines.append(f"- {v.requirement} {v.text}: ONLY A PART: {v.part}")
     return "\n".join(lines[:MAX_BLOCK_LINES])
 
 
@@ -417,6 +426,7 @@ def trace_view(report: OutcomeReport) -> list[dict[str, Any]]:
             "kind": v.kind.value,
             "verdict": v.verdict.value,
             **({"reason": v.reason.value} if v.reason else {}),
+            **({"part": v.part} if v.part else {}),
             **({"failure_class": v.failure_class.value} if v.failure_class else {}),
             **({"note": v.note} if v.note else {}),
             "by": v.by.value,

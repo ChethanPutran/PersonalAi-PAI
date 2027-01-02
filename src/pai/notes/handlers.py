@@ -8,6 +8,7 @@ from collections.abc import Iterable
 from dataclasses import replace
 from typing import Any
 
+from pai.common.extent import COUNTED, counted
 from pai.common.ref_match import AmbiguousRef, resolve_ref
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 
@@ -38,11 +39,12 @@ OUTPUTS: dict[str, Any] = {
     "notes.create": _NOTE,
     "notes.get": _NOTE,
     "notes.update": _NOTE,
-    "notes.list": {"type": "object", "properties": {"notes": {"type": "array", "items": _BRIEF}}},
+    "notes.list": {"type": "object", "properties": {**COUNTED, "notes": {"type": "array", "items": _BRIEF}}},
     "notes.delete": {"type": "object", "properties": {"deleted": _S}},
     "notes.search": {
         "type": "object",
         "properties": {
+            **COUNTED,
             "results": {
                 "type": "array",
                 "items": {
@@ -80,6 +82,9 @@ OUTPUTS: dict[str, Any] = {
 }
 
 MAX_LINKS = 50
+#: The most one call of ``notes.list`` and ``notes.search`` returns.
+MAX_SHOWN = 200
+_ALL = 100_000
 MAX_EXPORT_CHARS = 200_000
 
 
@@ -117,7 +122,7 @@ def build_notes_capabilities(store: NoteStore, *, max_chars: int = 20_000) -> li
         try:
             hit = resolve_ref(
                 text,
-                await store.list(user_id, limit=100_000),
+                await store.list(user_id, limit=_ALL),
                 id_of=lambda n: n["id"],
                 name_of=lambda n: n["title"],
                 noun="note",
@@ -137,15 +142,12 @@ def build_notes_capabilities(store: NoteStore, *, max_chars: int = 20_000) -> li
         )
 
     async def _list(p: dict[str, Any], *, user_id: str, **_: Any) -> dict[str, Any]:
-        limit = max(1, min(int(p.get("limit") or 20), 50))
-        return {
-            "notes": [
-                brief(n)
-                for n in await store.list(
-                    user_id, query=str(p.get("query") or "").strip(), tag=str(p.get("tag") or "").strip(), limit=limit
-                )
-            ]
-        }
+        limit = max(1, min(int(p.get("limit") or 20), MAX_SHOWN))
+        found = await store.list(
+            user_id, query=str(p.get("query") or "").strip(), tag=str(p.get("tag") or "").strip(), limit=_ALL
+        )
+        shown = [brief(n) for n in found[:limit]]
+        return {**counted(len(shown), len(found)), "notes": shown}
 
     async def _get(p: dict[str, Any], *, user_id: str, **_: Any) -> dict[str, Any]:
         return await store.get(user_id, await _ref(user_id, p.get("id")))
@@ -175,7 +177,7 @@ def build_notes_capabilities(store: NoteStore, *, max_chars: int = 20_000) -> li
         return {"deleted": nid}
 
     async def _everything(user_id: str) -> list[dict[str, Any]]:
-        return await store.list(user_id, limit=100_000)
+        return await store.list(user_id, limit=_ALL)
 
     def _snippet(body: str, tokens: list[str]) -> str:
         low = body.lower()
@@ -196,8 +198,9 @@ def build_notes_capabilities(store: NoteStore, *, max_chars: int = 20_000) -> li
                 scored.append((score, n))
         scored.sort(key=lambda x: x[1]["updated_at"], reverse=True)  # newest first ...
         scored.sort(key=lambda x: -x[0])  # ... then best score first (stable)
-        limit = max(1, min(int(p.get("limit") or 10), 50))
+        limit = max(1, min(int(p.get("limit") or 10), MAX_SHOWN))
         return {
+            **counted(min(limit, len(scored)), len(scored)),
             "results": [{**brief(n), "score": sc, "snippet": _snippet(n["body"], tokens)} for sc, n in scored[:limit]]
         }
 
@@ -261,7 +264,7 @@ def build_notes_capabilities(store: NoteStore, *, max_chars: int = 20_000) -> li
         if ids:
             notes = [await store.get(user_id, str(i)) for i in list(ids)[:200]]
         else:
-            notes = await store.list(user_id, tag=tag, limit=100_000)
+            notes = await store.list(user_id, tag=tag, limit=_ALL)
         if fmt == "json":
             content = json.dumps(notes, ensure_ascii=False, indent=1)
         else:
@@ -311,8 +314,8 @@ def build_notes_capabilities(store: NoteStore, *, max_chars: int = 20_000) -> li
                     "limit": {
                         "type": "integer",
                         "minimum": 1,
-                        "maximum": 50,
-                        "description": "Most notes to return (1 to 50, default 20).",
+                        "maximum": MAX_SHOWN,
+                        "description": f"Most notes to return (1 to {MAX_SHOWN}, default 20); `total` says how many there are.",
                     },
                 }
             ),
@@ -353,8 +356,8 @@ def build_notes_capabilities(store: NoteStore, *, max_chars: int = 20_000) -> li
                     "limit": {
                         "type": "integer",
                         "minimum": 1,
-                        "maximum": 50,
-                        "description": "Most results to return, best score first (1 to 50, default 10).",
+                        "maximum": MAX_SHOWN,
+                        "description": f"Most results to return, best score first (1 to {MAX_SHOWN}, default 10).",
                     },
                 },
                 ["query"],

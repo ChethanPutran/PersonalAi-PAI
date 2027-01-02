@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from itertools import chain
 
-from pai.planning.goal_decomposer import CONTENT_PARAMETERS
+from pai.planning.large_values import CONTENT_PARAMETERS
 from pai.planning.models import TaskSpec
 from pai.planning.script.table import makes_path, takes_file
 from pai.security.consent.binding import BOUND_PARAMETERS

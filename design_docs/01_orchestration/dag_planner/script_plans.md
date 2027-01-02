@@ -220,7 +220,7 @@ P0 and the conditions for the default are in PAI-ORCH-046, section 4. The tests 
 ## 12. Known Limitations
 
 - Steps of a loop run level by level: all first calls, then all second calls.
-- A value over 64 KiB still cannot go into a parameter (`references.MAX_INLINE_BYTES`).
+- A value over 64 KiB cannot go into a parameter, except a text for a file or a summary (256 KiB, PAI-ORCH-047).
 - Two planners have to be kept working until P10.
 
 ## 13. Change History

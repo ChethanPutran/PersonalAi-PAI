@@ -69,13 +69,14 @@ def _add_tools(server: MCPServer, api: GraphApi, read_text: ReadText) -> None:
         if not words:
             raise ToolError("Say what to look for, or use list_folder.")
         path = f"/me/drive/root/search(q='{quote(words.replace(chr(39), chr(39) * 2), safe='')}')"
-        return {"files": [_file(item) for item in await api.items(path, select=_FIELDS, top=count(limit, MAX_FILES))]}
+        found = await api.page(path, select=_FIELDS, top=count(limit, MAX_FILES))
+        return {"truncated": found.has_more, "files": [_file(item) for item in found.items]}
 
     @server.tool()
     async def list_folder(folder_id: str = "", limit: int = 50) -> dict[str, Any]:
         folder = f"items/{path_id(folder_id)}" if folder_id else "root"
-        items = await api.items(f"/me/drive/{folder}/children", select=_FIELDS, top=count(limit, MAX_FILES))
-        return {"files": [_file(item) for item in items]}
+        found = await api.page(f"/me/drive/{folder}/children", select=_FIELDS, top=count(limit, MAX_FILES))
+        return {"truncated": found.has_more, "files": [_file(item) for item in found.items]}
 
     @server.tool()
     async def get_file(file_id: str) -> dict[str, Any]:
